@@ -1,0 +1,371 @@
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
+import { AlertTriangle, ArrowDownUp, ArrowRight, Bookmark, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, FileText, Filter, GraduationCap, Heart, Home, Import, Link2, Plus, Search, Settings, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+
+type Child = { id: string; name: string; grade: string; gpa: string; state: string; major: string; activities: string; traits: string };
+type Award = { id: string; name: string; sponsor: string; amount: string; deadline: string; states: string; grades: string; gpa: string; major: string; traits: string; eligibility: string; requirements: string; officialUrl: string; sourceUrl: string; verification: 'unverified' | 'confirmed'; scamFlags: string[]; effort: string; created: string };
+type Task = { id: string; awardId: string; childId: string; text: string; done: boolean; materialId?: string };
+type Material = { id: string; childId: string; type: string; title: string; text: string };
+type Store = { children: Child[]; awards: Award[]; tasks: Task[]; materials: Material[] };
+const STORE_KEY = 'college-prep-local-v1';
+const blankStore: Store = { children: [], awards: [], tasks: [], materials: [] };
+const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const today = () => new Date().toISOString().slice(0, 10);
+const emptyAward = (): Award => ({ id: '', name: '', sponsor: '', amount: '', deadline: '', states: '', grades: '', gpa: '', major: '', traits: '', eligibility: '', requirements: '', officialUrl: '', sourceUrl: '', verification: 'unverified', scamFlags: [], effort: '', created: today() });
+const nav = [
+  { href: '/', label: 'Overview', icon: Home }, { href: '/scholarships', label: 'Scholarships', icon: Bookmark },
+  { href: '/children', label: 'Children', icon: Users }, { href: '/materials', label: 'Materials', icon: FileText },
+  { href: '/digest', label: 'Weekly digest', icon: CalendarDays }, { href: '/settings', label: 'Settings', icon: Settings },
+];
+const money = (v: string) => v ? Number(v.replace(/[,$\s]/g, '')).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) : 'Amount not listed';
+const normalize = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+const safeHttpUrl = (value: string) => {
+  if (!value.trim()) return '';
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : '';
+  } catch {
+    return '';
+  }
+};
+const getScamFlags = (a: Partial<Award>) => {
+  const txt = `${a.name || ''} ${a.sponsor || ''} ${a.eligibility || ''} ${a.requirements || ''}`.toLowerCase();
+  return [
+    /application fee|processing fee|pay to apply|fee to apply/.test(txt) ? 'Mentions an application or processing fee' : '',
+    /bank details|bank account|routing number|account number|banking information|direct deposit/.test(txt) ? 'Requests bank details' : '',
+    /guaranteed award|guaranteed scholarship|guaranteed money/.test(txt) ? 'Promises a guaranteed award' : '',
+  ].filter(Boolean);
+};
+const dedupeKey = (a: Partial<Award>) => [normalize(a.name || ''), normalize(a.sponsor || ''), normalize(a.officialUrl || '')].join('|');
+const parseCsv = (text: string) => {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' && text[i + 1] === '"' && quoted) { cell += '"'; i++; }
+    else if (c === '"') quoted = !quoted;
+    else if (c === ',' && !quoted) { row.push(cell.trim()); cell = ''; }
+    else if ((c === '\n' || c === '\r') && !quoted) { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell.trim()); if (row.some(Boolean)) rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  row.push(cell.trim()); if (row.some(Boolean)) rows.push(row);
+  return rows;
+};
+
+function App() {
+  const [store, setStore] = useState<Store>(() => {
+    try { return { ...blankStore, ...JSON.parse(localStorage.getItem(STORE_KEY) || '{}') }; } catch { return blankStore; }
+  });
+  const [loc, setLoc] = useLocation();
+  const [toast, setToast] = useState('');
+  const [childModal, setChildModal] = useState<Child | null | false>(false);
+  const [awardModal, setAwardModal] = useState<Award | null | false>(false);
+  const [materialModal, setMaterialModal] = useState<Material | null | false>(false);
+  const [csvRows, setCsvRows] = useState<string[][]>([]);
+  const [columnMap, setColumnMap] = useState<Record<string, string>>({});
+  const [pasteUrls, setPasteUrls] = useState('');
+  const [query, setQuery] = useState('');
+  const [filterChild, setFilterChild] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [sort, setSort] = useState('deadline');
+  const [activeAward, setActiveAward] = useState('');
+  const [taskChild, setTaskChild] = useState<Record<string, string>>({});
+  const [taskText, setTaskText] = useState<Record<string, string>>({});
+  const [childPage, setChildPage] = useState('all');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { localStorage.setItem(STORE_KEY, JSON.stringify(store)); }, [store]);
+  useEffect(() => { if (!toast) return undefined; const t = window.setTimeout(() => setToast(''), 3200); return () => clearTimeout(t); }, [toast]);
+  const patch = <K extends keyof Store>(key: K, value: Store[K]) => setStore(s => ({ ...s, [key]: value }));
+  const children = store.children;
+  const taskCount = store.tasks.filter(t => !t.done).length;
+
+  const matches = (award: Award, child: Child) => {
+    const reasons: string[] = [], checks: string[] = [], unknown: string[] = [];
+    const structured = [
+      { label: 'State', allowed: award.states, actual: child.state },
+      { label: 'Grade', allowed: award.grades, actual: child.grade },
+      { label: 'Major', allowed: award.major, actual: child.major },
+      { label: 'Eligibility trait', allowed: award.traits, actual: child.traits },
+    ];
+    if (!structured.some(item => item.allowed.trim()) && !award.gpa.trim()) unknown.push('No structured eligibility criteria entered for this award');
+    structured.forEach(({ label, allowed, actual }) => {
+      if (!allowed.trim()) return;
+      if (!actual.trim()) unknown.push(`Add ${label.toLowerCase()} to ${child.name}'s profile`);
+      else {
+        const options = allowed.toLowerCase().split(/[;,|]/).map(x => x.trim()).filter(Boolean);
+        const match = options.some(x => x === actual.toLowerCase() || actual.toLowerCase().includes(x) || x.includes(actual.toLowerCase()));
+        if (!match) reasons.push(`${label}: ${actual} does not match ${allowed}`);
+        else checks.push(`${label}: ${actual} matches the listed criteria`);
+      }
+    });
+    if (award.gpa.trim()) {
+      const required = Number(award.gpa), actual = Number(child.gpa);
+      if (!child.gpa) unknown.push(`Add GPA to ${child.name}'s profile`);
+      else if (Number.isNaN(required) || Number.isNaN(actual)) unknown.push('GPA requirement or profile value could not be compared');
+      else if (actual < required) reasons.push(`GPA ${child.gpa} is below ${award.gpa}`);
+      else checks.push(`GPA ${child.gpa} meets the listed minimum`);
+    }
+    if (award.eligibility.trim() || award.requirements.trim()) unknown.push('Free-text eligibility and requirements need your review');
+    return { status: reasons.length ? 'not qualified' : unknown.length ? 'unknown' : 'qualified', reasons: [...checks, ...reasons, ...unknown] };
+  };
+  const visibleAwards = useMemo(() => store.awards.filter(a => {
+    const q = query.toLowerCase();
+    const textMatch = !q || `${a.name} ${a.sponsor} ${a.eligibility} ${a.requirements}`.toLowerCase().includes(q);
+    const childMatch = filterChild === 'all' || (children.find(c => c.id === filterChild) && matches(a, children.find(c => c.id === filterChild)!).status !== 'not qualified');
+    const statusMatch = filterStatus === 'all' || (filterStatus === 'unverified' ? a.verification === 'unverified' : a.scamFlags.length > 0);
+    return textMatch && childMatch && statusMatch;
+  }).sort((a, b) => {
+    if (sort === 'amount') return Number(b.amount.replace(/[,$\s]/g, '') || 0) - Number(a.amount.replace(/[,$\s]/g, '') || 0);
+    if (sort === 'effort') return (Number(a.effort) || 99) - (Number(b.effort) || 99);
+    return (a.deadline || '9999').localeCompare(b.deadline || '9999');
+  }), [store.awards, query, filterChild, filterStatus, sort, children]);
+
+  const saveChild = (c: Child) => {
+    const updated = c.id ? children.map(x => x.id === c.id ? c : x) : [...children, { ...c, id: uid() }];
+    patch('children', updated); setChildModal(false); setToast(c.id ? 'Profile updated' : 'Profile added');
+  };
+  const removeChild = (id: string) => {
+    const name = children.find(c => c.id === id)?.name || 'this child';
+    if (!window.confirm(`Delete ${name}'s profile? Their checklist items and materials will also be removed.`)) return;
+    patch('children', children.filter(c => c.id !== id)); patch('tasks', store.tasks.filter(t => t.childId !== id)); patch('materials', store.materials.filter(m => m.childId !== id));
+    setToast('Profile and related local records removed');
+  };
+  const saveAward = (a: Award) => {
+    if (a.deadline && a.deadline < today()) { setToast('This award deadline has passed, so it was not saved'); return; }
+    if ((a.officialUrl && !safeHttpUrl(a.officialUrl)) || (a.sourceUrl && !safeHttpUrl(a.sourceUrl))) { setToast('Use a valid HTTP or HTTPS link'); return; }
+    a.officialUrl = safeHttpUrl(a.officialUrl);
+    a.sourceUrl = safeHttpUrl(a.sourceUrl);
+    const duplicate = store.awards.find(x => x.id !== a.id && dedupeKey(x) === dedupeKey(a));
+    if (duplicate) { setToast('This award appears to be a duplicate, so it was not added'); return; }
+    a.scamFlags = getScamFlags(a);
+    if (a.id) patch('awards', store.awards.map(x => x.id === a.id ? a : x));
+    else {
+      const saved = { ...a, id: uid(), created: today(), verification: 'unverified' as const };
+      patch('awards', [...store.awards, saved]);
+      const suggestions = saved.requirements.split(/\n|;|•/).map(x => x.replace(/^\s*[-*]\s*/, '').trim()).filter(Boolean);
+      if (suggestions.length && children.length) {
+        const generated: Task[] = children.flatMap(child => suggestions.map(text => ({ id: uid(), awardId: saved.id, childId: child.id, text, done: false })));
+        patch('tasks', [...store.tasks, ...generated]);
+      }
+    }
+    setAwardModal(false); setToast(a.id ? 'Award updated' : 'Award saved as unverified');
+  };
+  const removeExpired = () => {
+    const keep = store.awards.filter(a => !a.deadline || a.deadline >= today());
+    const removed = store.awards.length - keep.length;
+    patch('awards', keep); patch('tasks', store.tasks.filter(t => keep.some(a => a.id === t.awardId)));
+    setToast(removed ? `${removed} expired ${removed === 1 ? 'award' : 'awards'} removed` : 'No expired awards to remove');
+  };
+  const addLinks = () => {
+    const links = pasteUrls.split(/[\n,;\s]+/).map(s => s.trim()).filter(Boolean);
+    if (!links.length) return;
+    let count = 0, rejected = 0;
+    const next = [...store.awards];
+    links.forEach(raw => {
+      let url = raw; if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+      const safeUrl = safeHttpUrl(url);
+      if (!safeUrl) { rejected++; return; }
+      try { const parsed = new URL(safeUrl); const name = parsed.hostname.replace(/^www\./, '').split('.')[0].replace(/[-_]/g, ' ').replace(/\b\w/g, x => x.toUpperCase()); const a = { ...emptyAward(), id: uid(), name, sponsor: parsed.hostname.replace(/^www\./, ''), officialUrl: safeUrl, sourceUrl: safeUrl, created: today() }; if (!next.some(x => dedupeKey(x) === dedupeKey(a))) { next.push(a); count++; } } catch { rejected++; }
+    });
+    patch('awards', next); setPasteUrls(''); setToast(`${count} link${count === 1 ? '' : 's'} saved unverified${rejected ? `; ${rejected} invalid link${rejected === 1 ? '' : 's'} skipped` : ''}`);
+  };
+  const readCsvFile = async (file?: File) => {
+    if (!file) return;
+    const text = await file.text(); const rows = parseCsv(text);
+    setCsvRows(rows);
+    const headers = rows[0] || [];
+    const synonyms: Record<string, string[]> = { name: ['name', 'scholarship', 'award', 'title'], sponsor: ['sponsor', 'provider', 'organization', 'organization name'], amount: ['amount', 'award amount', 'value'], deadline: ['deadline', 'due date', 'closing date'], officialUrl: ['official url', 'url', 'website', 'link'], sourceUrl: ['source url', 'source'], states: ['state', 'states', 'location'], grades: ['grade', 'grades', 'year'], gpa: ['gpa', 'minimum gpa'], major: ['major', 'field of study'], traits: ['traits', 'eligibility traits'], eligibility: ['eligibility', 'description'], requirements: ['requirements', 'application requirements'], effort: ['effort', 'effort hours', 'hours'] };
+    const mapped: Record<string, string> = {};
+    Object.entries(synonyms).forEach(([field, terms]) => { const index = headers.findIndex(h => terms.includes(h.toLowerCase().trim())); if (index >= 0) mapped[field] = String(index); });
+    setColumnMap(mapped);
+  };
+  const importCsv = () => {
+    if (!csvRows.length) return;
+    const next = [...store.awards]; let count = 0;
+    csvRows.slice(1).forEach(row => {
+      const a = { ...emptyAward(), id: uid(), created: today() } as Award;
+      Object.entries(columnMap).forEach(([key, idx]) => { if (idx !== '' && row[Number(idx)] !== undefined) (a as unknown as Record<string, string>)[key] = row[Number(idx)]; });
+      if (a.officialUrl) a.officialUrl = safeHttpUrl(a.officialUrl);
+      if (a.sourceUrl) a.sourceUrl = safeHttpUrl(a.sourceUrl);
+      if (a.name && (!a.deadline || a.deadline >= today()) && !next.some(x => dedupeKey(x) === dedupeKey(a))) { a.scamFlags = getScamFlags(a); next.push(a); count++; }
+    });
+    patch('awards', next); setCsvRows([]); if (fileRef.current) fileRef.current.value = ''; setToast(`${count} award${count === 1 ? '' : 's'} imported as unverified`);
+  };
+  const saveMaterial = (m: Material) => {
+    patch('materials', m.id ? store.materials.map(x => x.id === m.id ? m : x) : [...store.materials, { ...m, id: uid() }]);
+    setMaterialModal(false); setToast(m.id ? 'Material updated' : 'Material saved');
+  };
+  const toggleTask = (id: string) => patch('tasks', store.tasks.map(t => t.id === id ? { ...t, done: !t.done } : t));
+  const addTask = (awardId: string) => {
+    const childId = taskChild[awardId] || children[0]?.id, text = taskText[awardId]?.trim();
+    if (!childId || !text) return;
+    patch('tasks', [...store.tasks, { id: uid(), awardId, childId, text, done: false }]); setTaskText(v => ({ ...v, [awardId]: '' }));
+  };
+  const attachMaterial = (taskId: string, materialId: string) => patch('tasks', store.tasks.map(t => t.id === taskId ? { ...t, materialId: materialId || undefined } : t));
+  const exportData = () => {
+    const blob = new Blob([JSON.stringify(store, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'college-prep-local-backup.json'; a.click(); URL.revokeObjectURL(url);
+  };
+  const clearData = () => { if (!window.confirm('Permanently clear every profile, award, checklist and material saved in this browser? This cannot be undone.')) return; setStore(blankStore); localStorage.removeItem(STORE_KEY); setToast('All local data cleared'); };
+  const confirmPageVisit = (a: Award) => {
+    const officialUrl = safeHttpUrl(a.officialUrl);
+    if (!officialUrl) { setToast('Add a valid HTTP or HTTPS sponsor URL before confirming'); return; }
+    window.open(officialUrl, '_blank', 'noopener,noreferrer');
+    if (window.confirm('Did you open the sponsor page and manually confirm this award is listed there?')) {
+      patch('awards', store.awards.map(x => x.id === a.id ? { ...x, verification: 'confirmed' } : x));
+      setToast('Marked as manually confirmed by you');
+    }
+  };
+
+  const activeNav = nav.find(n => n.href === loc)?.label || 'Overview';
+  const shell = (content: ReactNode) => <div className="app-shell">
+    <aside className="sidebar">
+      <Link href="/" className="brand"><span className="brand-mark"><GraduationCap size={20}/></span><span><strong>College Prep</strong><small>FAMILY WORKSPACE</small></span></Link>
+      <div className="side-caption">YOUR SPACE</div>
+      <nav aria-label="Main navigation">{nav.map(n => { const Icon = n.icon; return <Link key={n.href} href={n.href} className={`nav-link ${loc === n.href ? 'is-active' : ''}`} data-testid={`link-nav-${n.label.toLowerCase().replace(/\s/g, '-')}`}><Icon size={17}/><span>{n.label}</span>{n.href === '/digest' && taskCount > 0 && <i>{taskCount}</i>}</Link>; })}</nav>
+      <div className="sidebar-bottom"><div className="local-note"><ShieldCheck size={16}/><p><b>Private by design</b><br/>Your family's notes stay on this browser.</p></div><span className="side-foot">A little more organized, together.</span></div>
+    </aside>
+    <main className="main-area"><header className="topbar"><div className="mobile-brand"><GraduationCap size={20}/> College Prep</div><div className="crumb">FAMILY WORKSPACE <span>/</span> {activeNav.toUpperCase()}</div><Link className="top-action" href="/settings"><ShieldCheck size={15}/> Local-only data</Link></header><div className="page-wrap">{content}</div></main>
+    {toast && <div className="toast" role="status"><CheckCircle2 size={17}/>{toast}</div>}
+    {childModal !== false && <ChildEditor initial={childModal} onClose={() => setChildModal(false)} onSave={saveChild}/>}
+    {awardModal !== false && <AwardEditor initial={awardModal} onClose={() => setAwardModal(false)} onSave={saveAward}/>}
+    {materialModal !== false && <MaterialEditor initial={materialModal} children={children} onClose={() => setMaterialModal(false)} onSave={saveMaterial}/>}
+  </div>;
+
+  return <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}><Switch>
+    <Route path="/">{shell(<Overview store={store} matches={matches} setAwardModal={setAwardModal} setChildModal={setChildModal} setLoc={setLoc}/>)}</Route>
+    <Route path="/scholarships">{shell(<section className="fade-up">
+      <PageHeading eyebrow="THE OPPORTUNITY SHELF" title="Scholarships" desc="Bring the possibilities you find into one thoughtful place. Nothing here is sourced automatically." action={<button className="button primary" onClick={() => setAwardModal(null)}><Plus size={16}/> Add award</button>}/>
+      <div className="import-grid">
+        <div className="panel import-panel"><div className="panel-head"><span className="icon-square"><Import size={17}/></span><div><h3>Import a list</h3><p>CSV files stay on this device.</p></div></div>
+          <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={e => readCsvFile(e.target.files?.[0])} className="file-input" aria-label="Choose CSV file" data-testid="input-csv"/>
+          {!csvRows.length ? <button className="button secondary full" onClick={() => fileRef.current?.click()}><Import size={15}/> Choose CSV file</button> : <div className="csv-map">
+            <p className="tiny-help">{csvRows.length - 1} rows found. Match your column headings below.</p>
+            <div className="mapping-grid">{['name','sponsor','amount','deadline','officialUrl','sourceUrl','states','grades','gpa','major','traits','eligibility','requirements','effort'].map(f => <label key={f}>{f === 'officialUrl' ? 'Official URL' : f === 'sourceUrl' ? 'Source URL' : f[0].toUpperCase() + f.slice(1)}<select value={columnMap[f] ?? ''} onChange={e => setColumnMap({ ...columnMap, [f]: e.target.value })}><option value="">Not mapped</option>{(csvRows[0] || []).map((h, i) => <option value={i} key={i}>{h || `Column ${i + 1}`}</option>)}</select></label>)}</div>
+            <button className="button primary full" onClick={importCsv}>Import {csvRows.length - 1} rows</button>
+          </div>}
+          <p className="tiny-help">Recognizes common heading synonyms. Imported records always begin unverified.</p>
+        </div>
+        <div className="panel import-panel"><div className="panel-head"><span className="icon-square coral"><Link2 size={17}/></span><div><h3>Save links to review</h3><p>We'll create a blank record from each URL.</p></div></div><textarea value={pasteUrls} onChange={e => setPasteUrls(e.target.value)} rows={4} placeholder="Paste official or source URLs, one per line" aria-label="Paste scholarship URLs" data-testid="input-paste-urls"/><button className="button secondary full" onClick={addLinks}><Plus size={15}/> Add pasted links</button><p className="tiny-help">No page is opened or read by this app. Add the award details yourself.</p></div>
+      </div>
+      <div className="toolbar"><div className="searchbox"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search by name, sponsor or keywords" aria-label="Search awards" data-testid="input-search-awards"/></div>
+        <label className="select-wrap"><Users size={15}/><select value={filterChild} onChange={e => setFilterChild(e.target.value)} aria-label="Filter by child"><option value="all">All children</option>{children.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select><ChevronDown size={14}/></label>
+        <label className="select-wrap"><Filter size={15}/><select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} aria-label="Filter awards"><option value="all">All records</option><option value="unverified">Unverified</option><option value="flags">Safety flags</option></select><ChevronDown size={14}/></label>
+        <label className="select-wrap"><ArrowDownUp size={15}/><select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort awards"><option value="deadline">Deadline soon</option><option value="amount">Largest amount</option><option value="effort">Lowest effort</option></select><ChevronDown size={14}/></label>
+        <button className="button subtle" onClick={removeExpired}><Trash2 size={15}/> Remove expired</button>
+      </div>
+      {visibleAwards.length ? <div className="award-list">{visibleAwards.map(a => <AwardCard key={a.id} award={a} children={children} matches={matches} tasks={store.tasks.filter(t => t.awardId === a.id)} materials={store.materials} active={activeAward === a.id} onToggle={() => setActiveAward(activeAward === a.id ? '' : a.id)} onEdit={() => setAwardModal(a)} onDelete={() => { if (window.confirm(`Remove ${a.name}?`)) { patch('awards', store.awards.filter(x => x.id !== a.id)); patch('tasks', store.tasks.filter(t => t.awardId !== a.id)); } }} onVerify={() => confirmPageVisit(a)} taskChild={taskChild[a.id] || children[0]?.id || ''} setTaskChild={id => setTaskChild({ ...taskChild, [a.id]: id })} taskText={taskText[a.id] || ''} setTaskText={v => setTaskText({ ...taskText, [a.id]: v })} addTask={() => addTask(a.id)} toggleTask={toggleTask} removeTask={id => patch('tasks', store.tasks.filter(t => t.id !== id))} attachMaterial={attachMaterial}/>)}</div> : <Empty title={store.awards.length ? 'No awards match those filters' : 'Your shelf is ready'} text={store.awards.length ? 'Try another search or loosen a filter.' : 'Import a CSV, paste a link you found, or add an award by hand. There are no sample listings.'} action={!store.awards.length ? <button className="button primary" onClick={() => setAwardModal(null)}><Plus size={15}/> Add your first award</button> : undefined}/>}
+      <p className="stop-note"><ShieldCheck size={16}/> Stop before submitting: this workspace helps organize, not apply. Review every requirement and complete any application yourself on the sponsor's site.</p>
+    </section>)}</Route>
+    <Route path="/children">{shell(<section className="fade-up"><PageHeading eyebrow="THE PEOPLE BEHIND THE PLAN" title="Children" desc="Keep each student's details together to make eligibility checks more useful." action={<button className="button primary" onClick={() => setChildModal(null)}><Plus size={16}/> Add child</button>}/>
+      {!children.length ? <Empty title="Start with a student profile" text="Add a nickname and the details you want to use for matching. Only enter information you're comfortable keeping in this browser." action={<button className="button primary" onClick={() => setChildModal(null)}><Plus size={15}/> Add a child</button>}/> :
+      <div className="children-grid">{children.map((c, i) => <article className="child-card panel" key={c.id}><div className="child-top"><div className={`avatar avatar-${i % 3}`}>{c.name.slice(0, 1).toUpperCase()}</div><div><span className="eyebrow">STUDENT PROFILE</span><h2>{c.name}</h2></div><button className="icon-button" aria-label={`Edit ${c.name}`} onClick={() => setChildModal(c)}><Settings size={16}/></button></div><div className="profile-facts"><Fact label="Grade" value={c.grade}/><Fact label="GPA" value={c.gpa}/><Fact label="State" value={c.state}/><Fact label="Intended major" value={c.major}/></div><div className="profile-copy"><span>Activities</span><p>{c.activities || 'Not added yet'}</p></div><div className="profile-copy"><span>Eligibility traits</span><p>{c.traits || 'Not added yet'}</p></div><div className="child-footer"><button className="button secondary" onClick={() => { setChildPage(c.id); setLoc('/scholarships'); setFilterChild(c.id); }}><Search size={14}/> Find matches</button><button className="text-danger" onClick={() => removeChild(c.id)}><Trash2 size={14}/> Delete profile</button></div></article>)}</div>}</section>)}</Route>
+    <Route path="/materials">{shell(<section className="fade-up"><PageHeading eyebrow="REUSE WITH CARE" title="Materials" desc="Save text you already have so you can reference it while planning. Nothing is submitted for you." action={<button className="button primary" onClick={() => setMaterialModal(null)}><Plus size={16}/> Save material</button>}/>
+      {!store.materials.length ? <Empty title="A home for useful drafts" text="Save a transcript note, activities list, or a past essay in your own words. These stay in this browser and are never sent to scholarship sites." action={<button className="button primary" onClick={() => setMaterialModal(null)}><Plus size={15}/> Save a material</button>}/> : <div className="materials-layout"><aside className="materials-filter"><span className="eyebrow">BY STUDENT</span><button className={childPage === 'all' ? 'filter-item chosen' : 'filter-item'} onClick={() => setChildPage('all')}>Everyone <b>{store.materials.length}</b></button>{children.map(c => <button key={c.id} className={childPage === c.id ? 'filter-item chosen' : 'filter-item'} onClick={() => setChildPage(c.id)}>{c.name}<b>{store.materials.filter(m => m.childId === c.id).length}</b></button>)}</aside><div className="material-list">{store.materials.filter(m => childPage === 'all' || m.childId === childPage).map(m => <article className="material-card panel" key={m.id}><div className="material-symbol"><FileText size={19}/></div><div className="material-main"><span className="eyebrow">{m.type} · {children.find(c => c.id === m.childId)?.name || 'Profile removed'}</span><h3>{m.title}</h3><p>{m.text.slice(0, 220)}{m.text.length > 220 ? '…' : ''}</p></div><div className="material-actions"><button className="icon-button" aria-label="Edit material" onClick={() => setMaterialModal(m)}><Settings size={16}/></button><button className="icon-button danger-icon" aria-label="Delete material" onClick={() => { if (window.confirm(`Delete ${m.title}?`)) { patch('materials', store.materials.filter(x => x.id !== m.id)); patch('tasks', store.tasks.map(t => t.materialId === m.id ? { ...t, materialId: undefined } : t)); } }}><Trash2 size={16}/></button></div></article>)}</div></div>}
+      <div className="quiet-callout"><AlertTriangle size={16}/><p>Use saved materials only as references. Review and write any application responses yourself; this tool will not write essays or fill forms.</p></div>
+    </section>)}</Route>
+    <Route path="/digest">{shell(<Digest store={store} matches={matches}/>)}</Route>
+    <Route path="/settings">{shell(<section className="fade-up"><PageHeading eyebrow="YOUR DATA, YOUR DEVICE" title="Settings" desc="Know what lives here, and take it with you or clear it when you want."/>
+      <div className="settings-layout"><article className="panel privacy-card"><div className="privacy-icon"><ShieldCheck size={22}/></div><span className="eyebrow">LOCAL STORAGE</span><h2>This browser is the whole filing cabinet.</h2><p>Profiles, award records, checklists and saved materials are stored in this browser's local storage. The app does not send personal data to a server. This data is <strong>not encrypted</strong>; anyone with access to this browser profile may be able to see it.</p><div className="privacy-metrics"><div><b>{children.length}</b><span>child profiles</span></div><div><b>{store.awards.length}</b><span>awards</span></div><div><b>{store.materials.length}</b><span>saved materials</span></div></div></article>
+        <div className="settings-actions"><div className="panel setting-row"><div><h3>Export a backup</h3><p>Download your current records as a JSON file to keep somewhere private.</p></div><button className="button secondary" onClick={exportData}><ArrowRight size={15}/> Export data</button></div><div className="panel setting-row"><div><h3>Remove expired awards</h3><p>Delete awards whose deadline is before today, plus their checklist items.</p></div><button className="button secondary" onClick={removeExpired}><Trash2 size={15}/> Clean up</button></div><div className="panel setting-row destructive-row"><div><h3>Clear all local data</h3><p>This removes all profiles, awards, materials and checklists from this browser.</p></div><button className="button danger" onClick={clearData}><Trash2 size={15}/> Clear data</button></div></div>
+      </div><div className="privacy-foot"><CircleHelp size={17}/><p>There is no account sync, encryption, email digest or background notification. The weekly digest is only visible here in the app.</p></div>
+    </section>)}</Route>
+    <Route component={NotFoundPage}/>
+  </Switch></WouterRouter>;
+}
+
+function PageHeading({ eyebrow, title, desc, action }: { eyebrow: string; title: string; desc: string; action?: ReactNode }) {
+  return <div className="page-heading"><div><span className="eyebrow">{eyebrow}</span><h1 className="font-editorial">{title}</h1><p>{desc}</p></div>{action}</div>;
+}
+function Fact({ label, value }: { label: string; value: string }) { return <div><span>{label}</span><b>{value || '—'}</b></div>; }
+function Empty({ title, text, action }: { title: string; text: string; action?: ReactNode }) { return <div className="empty-state"><div className="empty-art"><ClipboardList size={23}/><span/></div><h2 className="font-editorial">{title}</h2><p>{text}</p>{action}</div>; }
+
+function Overview({ store, matches, setAwardModal, setChildModal, setLoc }: { store: Store; matches: (a: Award,c: Child)=>{status:string;reasons:string[]}; setAwardModal: (v: Award | null)=>void; setChildModal: (v: Child | null)=>void; setLoc: (v: string)=>void }) {
+  const upcoming = store.awards.filter(a => a.deadline && a.deadline >= today()).sort((a,b) => a.deadline.localeCompare(b.deadline)).slice(0, 4);
+  const topMatches = store.awards.flatMap(a => store.children.map(c => ({ a,c,m:matches(a,c) })).filter(x => x.m.status !== 'not qualified')).slice(0, 5);
+  const daysTo = (d: string) => Math.ceil((new Date(`${d}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86400000);
+  return <section className="fade-up"><div className="hero-panel"><div className="hero-copy"><span className="eyebrow light">A CALMER WAY THROUGH FINANCIAL AID</span><h1 className="font-editorial">The important dates,<br/><em>all in one place.</em></h1><p>Make room for the conversations that matter. Keep scholarship leads, student details and next steps close at hand.</p><div className="hero-actions"><button className="button cream" onClick={() => setLoc('/scholarships')}>Review scholarships <ArrowRight size={15}/></button><button className="button hero-quiet" onClick={() => setChildModal(null)}><Plus size={15}/> Add a student</button></div></div><div className="hero-stamp"><div className="stamp-ring"><span>FAMILY<br/>FINANCIAL<br/>AID NOTES</span><Heart size={16}/></div><span className="stamp-line">organized at your pace</span></div><div className="hero-grain"/></div>
+    {!store.children.length && <div className="welcome-callout"><span className="callout-number">01</span><div><b>Begin with a student's profile</b><p>Add a grade, state and intended major to make eligibility checks useful. No sensitive identifiers needed.</p></div><button className="button secondary" onClick={() => setChildModal(null)}>Create profile <ArrowRight size={14}/></button></div>}
+    <div className="overview-kpis"><div><span>On your shelf</span><b>{store.awards.length}</b><small>award leads</small></div><div><span>Students</span><b>{store.children.length}</b><small>profiles in this browser</small></div><div><span>Next steps</span><b>{store.tasks.filter(t => !t.done).length}</b><small>open checklist items</small></div><div><span>Needs a look</span><b>{store.awards.filter(a => a.verification === 'unverified').length}</b><small>unverified records</small></div></div>
+    <div className="overview-columns"><div className="section-block"><div className="section-title"><div><span className="eyebrow">KEEP AN EYE ON</span><h2 className="font-editorial">Coming up</h2></div><button className="text-link" onClick={() => setLoc('/scholarships')}>All scholarships <ArrowRight size={14}/></button></div>{upcoming.length ? <div className="deadline-list">{upcoming.map(a => <div className="deadline-row" key={a.id}><div className="date-chip"><b>{new Date(`${a.deadline}T00:00:00`).getDate()}</b><span>{new Date(`${a.deadline}T00:00:00`).toLocaleString('en-US',{month:'short'}).toUpperCase()}</span></div><div className="deadline-text"><b>{a.name}</b><span>{a.sponsor || 'Sponsor not listed'} · {money(a.amount)}</span></div><span className={`deadline-count ${daysTo(a.deadline) <= 14 ? 'urgent' : ''}`}>{daysTo(a.deadline) === 0 ? 'Today' : `${daysTo(a.deadline)} days`}</span></div>)}</div> : <div className="mini-empty"><CalendarDays size={20}/><p>No upcoming deadlines on your shelf yet.</p><button className="text-link" onClick={() => setLoc('/scholarships')}>Add an award <ArrowRight size={13}/></button></div>}</div>
+      <div className="section-block match-block"><div className="section-title"><div><span className="eyebrow">PROFILE CHECK</span><h2 className="font-editorial">Worth a closer look</h2></div><button className="text-link" onClick={() => setLoc('/scholarships')}>See all <ArrowRight size={14}/></button></div>{topMatches.length ? topMatches.slice(0, 4).map(({a,c,m}) => <div className="match-row" key={`${a.id}-${c.id}`}><span className="match-dot"><GraduationCap size={15}/></span><div><b>{a.name}</b><span>{c.name} · {m.status}</span></div><span className={`match-status ${m.status.replace(' ','-')}`}>{m.status}</span></div>) : <div className="mini-empty"><Users size={20}/><p>Add award and profile details to see possible matches.</p><button className="text-link" onClick={() => setLoc('/children')}>View profiles <ArrowRight size={13}/></button></div>}</div></div>
+    <div className="overview-bottom"><div className="local-banner"><ShieldCheck size={19}/><div><b>Everything here stays on this browser.</b><span>It's local, not encrypted, and never synced to a server.</span></div><button className="text-link" onClick={() => setLoc('/settings')}>Privacy details <ArrowRight size={14}/></button></div><div className="note-quote"><span className="quote-mark">“</span><p>One small next step is still progress.</p><span>YOUR FAMILY WORKSPACE</span></div></div>
+  </section>;
+}
+
+function AwardCard({ award:a, children, matches, tasks, materials, active, onToggle, onEdit, onDelete, onVerify, taskChild, setTaskChild, taskText, setTaskText, addTask, toggleTask, removeTask, attachMaterial }: { award: Award; children: Child[]; matches: (a:Award,c:Child)=>{status:string;reasons:string[]}; tasks: Task[]; materials: Material[]; active: boolean; onToggle:()=>void; onEdit:()=>void; onDelete:()=>void; onVerify:()=>void; taskChild:string; setTaskChild:(id:string)=>void; taskText:string; setTaskText:(s:string)=>void; addTask:()=>void; toggleTask:(id:string)=>void; removeTask:(id:string)=>void; attachMaterial:(taskId:string,materialId:string)=>void }) {
+  const due = a.deadline ? new Date(`${a.deadline}T00:00:00`).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : 'No deadline';
+  const childMatches = children.map(c => ({ c, ...matches(a,c) }));
+  return <article className={`award-card panel ${active ? 'expanded' : ''}`} data-testid={`card-award-${a.id}`}><div className="award-main" onClick={onToggle} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') onToggle(); }}>
+    <div className="award-date"><CalendarDays size={15}/><span>{due}</span></div><div className="award-info"><div className="award-title-line"><h3>{a.name || 'Untitled award'}</h3>{a.scamFlags.length > 0 && <span className="scam-pill"><AlertTriangle size={12}/> Safety flag</span>}</div><p>{a.sponsor || 'Sponsor not listed'} <span>·</span> {money(a.amount)}</p><div className="award-tags">{a.effort && <span>{a.effort}h effort</span>}{a.major && <span>{a.major}</span>}<span className={`verify-pill ${a.verification}`}>{a.verification === 'confirmed' ? <CheckCircle2 size={12}/> : <CircleHelp size={12}/>} {a.verification === 'confirmed' ? 'Manually confirmed' : 'Unverified'}</span></div></div><ChevronDown className={`award-chevron ${active ? 'rotated' : ''}`} size={18}/></div>
+    {active && <div className="award-detail"><div className="detail-tools"><button className="button secondary small" onClick={onEdit}>Edit details</button><button className="button secondary small" onClick={onDelete}><Trash2 size={13}/> Remove</button><button className="button primary small" onClick={onVerify}><ShieldCheck size={13}/> Open sponsor & confirm</button></div>
+       <div className="detail-grid"><div><span className="eyebrow">MATCHING NOTES</span>{childMatches.length ? childMatches.map(({c,status,reasons}) => <div className="match-detail" key={c.id}><div><b>{c.name}</b><span className={`match-status ${status.replace(' ','-')}`}>{status}</span></div><p>{reasons.length ? reasons.join(' · ') : 'No structured conflicts found. Check the full requirements yourself.'}</p></div>) : <p className="detail-muted">Add a child profile to compare eligibility details.</p>}</div><div><span className="eyebrow">ELIGIBILITY & REQUIREMENTS</span><p className="detail-copy">{a.eligibility || 'No free-text eligibility notes added.'}</p><p className="detail-copy">{a.requirements || 'No application requirements added.'}</p>{safeHttpUrl(a.officialUrl) && <a href={safeHttpUrl(a.officialUrl)} target="_blank" rel="noopener noreferrer" className="official-link"><Link2 size={13}/> Sponsor page <ArrowRight size={12}/></a>}{safeHttpUrl(a.sourceUrl) && a.sourceUrl !== a.officialUrl && <a href={safeHttpUrl(a.sourceUrl)} target="_blank" rel="noopener noreferrer" className="official-link"><Link2 size={13}/> Source page</a>}</div></div>
+      {a.scamFlags.length > 0 && <div className="scam-warning"><AlertTriangle size={16}/><div><b>Safety language to review</b><p>{a.scamFlags.join(' · ')}. This is a caution flag, not a determination that the award is fraudulent. Verify independently before sharing information or paying anything.</p></div></div>}
+      <div className="checklist"><div className="checklist-head"><div><span className="eyebrow">YOUR NEXT STEPS</span><h4>Checklist <span>{tasks.filter(t=>t.done).length}/{tasks.length}</span></h4></div></div><div className="generated-hint"><ClipboardList size={14}/> Suggested from requirements you entered. Review and adjust these yourself.</div>
+        {tasks.map(t => <div className={`task-row ${t.done ? 'task-done' : ''}`} key={t.id}><button className={`checkbox ${t.done ? 'checked' : ''}`} aria-label={t.done ? 'Mark incomplete' : 'Mark complete'} onClick={() => toggleTask(t.id)}>{t.done && <Check size={12}/>}</button><span>{t.text}</span><select value={t.materialId || ''} aria-label="Attach reusable material" onChange={e => attachMaterial(t.id,e.target.value)}><option value="">No material</option>{materials.filter(m => m.childId === t.childId).map(m => <option key={m.id} value={m.id}>{m.title}</option>)}</select>{t.materialId && <span className="material-ref"><FileText size={12}/>{materials.find(m=>m.id===t.materialId)?.title}</span>}<button className="icon-button compact" aria-label="Remove checklist item" onClick={() => removeTask(t.id)}><X size={14}/></button></div>)}
+        <div className="task-add">{children.length > 0 && <select aria-label="Checklist student" value={taskChild} onChange={e => setTaskChild(e.target.value)}>{children.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>}<input value={taskText} onChange={e=>setTaskText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addTask();}} placeholder="Add a checklist step" aria-label="New checklist step"/><button className="button secondary small" onClick={addTask} disabled={!children.length || !taskText.trim()}><Plus size={13}/> Add</button></div>
+      </div><div className="stop-note compact-note"><ShieldCheck size={15}/> Stop before submitting. This app does not fill forms, write essays, or interact with scholarship sites for you.</div>
+    </div>}
+  </article>;
+}
+
+function Digest({ store, matches }: { store: Store; matches:(a:Award,c:Child)=>{status:string;reasons:string[]} }) {
+  const recent = store.awards.filter(a => { const d = new Date(`${a.created || today()}T00:00:00`); const age = (Date.now() - d.getTime()) / 86400000; return age <= 7; }).flatMap(a => store.children.map(c => ({a,c,m:matches(a,c)})).filter(x=>x.m.status !== 'not qualified'));
+  const upcoming = store.awards.filter(a=>a.deadline && a.deadline>=today()).sort((a,b)=>a.deadline.localeCompare(b.deadline)).slice(0,8);
+  return <section className="fade-up"><PageHeading eyebrow="A WEEKLY PAUSE" title="Your digest" desc="A quiet look at what changed and what is getting closer. This summary lives here in the app only."/>
+    <div className="digest-date"><CalendarDays size={16}/><span>THIS WEEK</span><b>{new Date().toLocaleDateString('en-US',{month:'long',day:'numeric'})}</b><small>In-app summary · not email or a notification</small></div>
+    <div className="digest-grid"><div className="panel digest-panel"><div className="digest-panel-head"><div className="digest-icon"><Heart size={17}/></div><div><span className="eyebrow">NEW IN YOUR WORKSPACE</span><h2 className="font-editorial">Possible matches</h2></div><b className="digest-count">{recent.length}</b></div>{recent.length ? recent.map(({a,c,m})=><div className="digest-line" key={`${a.id}-${c.id}`}><div><b>{a.name}</b><span>{c.name} · {m.status}</span></div><span className={`match-status ${m.status.replace(' ','-')}`}>{m.status}</span></div>) : <div className="digest-empty"><CircleHelp size={19}/><p>No new local matches in the last seven days. Add a profile or award lead to start comparing.</p></div>}</div>
+      <div className="panel digest-panel"><div className="digest-panel-head"><div className="digest-icon amber"><CalendarDays size={17}/></div><div><span className="eyebrow">ON THE HORIZON</span><h2 className="font-editorial">Upcoming deadlines</h2></div><b className="digest-count">{upcoming.length}</b></div>{upcoming.length ? upcoming.map(a=><div className="digest-line deadline-digest" key={a.id}><div><b>{a.name}</b><span>{a.sponsor || 'Sponsor not listed'} · {money(a.amount)}</span></div><time>{new Date(`${a.deadline}T00:00:00`).toLocaleDateString('en-US',{month:'short',day:'numeric'})}</time></div>) : <div className="digest-empty"><CalendarDays size={19}/><p>No future deadlines saved. When you find an opportunity, add its date to your shelf.</p></div>}</div></div>
+    <div className="digest-disclaimer"><ShieldCheck size={16}/><span>Matches are based only on details you entered. Unknown information stays unknown; nothing is checked in the background.</span></div>
+  </section>;
+}
+
+function ChildEditor({ initial, onClose, onSave }: { initial: Child | null; onClose:()=>void; onSave:(c:Child)=>void }) {
+  const [form,setForm]=useState<Child>(initial || {id:'',name:'',grade:'',gpa:'',state:'',major:'',activities:'',traits:''});
+  const update=(key:keyof Child,value:string)=>setForm({...form,[key]:value});
+  return <Modal title={initial?'Edit student profile':'Add a student'} onClose={onClose}><form onSubmit={e=>{e.preventDefault();if(form.name.trim())onSave(form);}} className="form-grid">
+    <label className="span-two">Name or nickname<input autoFocus required value={form.name} onChange={e=>update('name',e.target.value)} placeholder="What should we call them?"/></label>
+    <label>Current grade<input value={form.grade} onChange={e=>update('grade',e.target.value)} placeholder="e.g. 11th grade"/></label><label>GPA<input value={form.gpa} onChange={e=>update('gpa',e.target.value)} placeholder="Optional, e.g. 3.6"/></label>
+    <label>State<input value={form.state} onChange={e=>update('state',e.target.value)} placeholder="e.g. Oregon"/></label><label>Intended major<input value={form.major} onChange={e=>update('major',e.target.value)} placeholder="e.g. Environmental science"/></label>
+    <label className="span-two">Activities<textarea value={form.activities} onChange={e=>update('activities',e.target.value)} placeholder="Clubs, work, volunteering, interests"/></label><label className="span-two">Eligibility traits<textarea value={form.traits} onChange={e=>update('traits',e.target.value)} placeholder="Traits that may matter for eligibility (optional)"/></label>
+    <p className="form-note span-two"><ShieldCheck size={14}/> No Social Security number fields. Only add details you choose to keep on this device.</p>
+    <div className="modal-actions span-two"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" type="submit">{initial?'Save profile':'Create profile'}</button></div>
+  </form></Modal>;
+}
+function AwardEditor({ initial, onClose, onSave }: { initial: Award | null; onClose:()=>void; onSave:(a:Award)=>void }) {
+  const [form,setForm]=useState<Award>(initial || emptyAward());
+  const update=(key:keyof Award,value:string)=>setForm({...form,[key]:value});
+  return <Modal title={initial?'Edit award record':'Add an award'} onClose={onClose}><form className="form-grid" onSubmit={e=>{e.preventDefault();if(form.name.trim())onSave({...form,scamFlags:getScamFlags(form)});}}>
+    <label className="span-two">Award name<input autoFocus required value={form.name} onChange={e=>update('name',e.target.value)} placeholder="Name as shown by the sponsor"/></label>
+    <label>Sponsor<input value={form.sponsor} onChange={e=>update('sponsor',e.target.value)} placeholder="Organization or fund"/></label><label>Amount<input value={form.amount} onChange={e=>update('amount',e.target.value)} placeholder="e.g. 1,500"/></label>
+    <label>Deadline<input type="date" value={form.deadline} onChange={e=>update('deadline',e.target.value)}/></label><label>Effort estimate (hours)<input type="number" min="0" step="0.5" value={form.effort} onChange={e=>update('effort',e.target.value)} placeholder="Optional"/></label>
+    <label>Eligible states<input value={form.states} onChange={e=>update('states',e.target.value)} placeholder="Comma-separated"/></label><label>Eligible grades<input value={form.grades} onChange={e=>update('grades',e.target.value)} placeholder="Comma-separated"/></label>
+    <label>Minimum GPA<input type="number" min="0" max="5" step="0.01" value={form.gpa} onChange={e=>update('gpa',e.target.value)} placeholder="Optional"/></label><label>Eligible majors<input value={form.major} onChange={e=>update('major',e.target.value)} placeholder="Comma-separated"/></label>
+    <label className="span-two">Eligibility traits<input value={form.traits} onChange={e=>update('traits',e.target.value)} placeholder="Comma-separated traits or criteria"/></label>
+    <label className="span-two">Free-text eligibility<textarea value={form.eligibility} onChange={e=>update('eligibility',e.target.value)} placeholder="Paste or summarize eligibility details for your own reference"/></label>
+    <label className="span-two">Requirements<textarea value={form.requirements} onChange={e=>update('requirements',e.target.value)} placeholder="Requirements entered by you. Checklist suggestions can be added below."/></label>
+    <label className="span-two">Official sponsor URL<input type="url" value={form.officialUrl} onChange={e=>update('officialUrl',e.target.value)} placeholder="https://"/></label><label className="span-two">Source URL<input type="url" value={form.sourceUrl} onChange={e=>update('sourceUrl',e.target.value)} placeholder="https://"/></label>
+    {getScamFlags(form).length>0&&<div className="scam-warning span-two"><AlertTriangle size={15}/><span>Safety flag: {getScamFlags(form).join(' · ')}. This is a caution, not a fraud determination.</span></div>}
+    <p className="form-note span-two"><CircleHelp size={14}/> Every record starts unverified. Only you can mark it confirmed after opening the sponsor page yourself.</p>
+    <div className="modal-actions span-two"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" type="submit">Save as unverified</button></div>
+  </form></Modal>;
+}
+function MaterialEditor({ initial, children, onClose, onSave }: { initial: Material | null; children: Child[]; onClose:()=>void; onSave:(m:Material)=>void }) {
+  const [form,setForm]=useState<Material>(initial || {id:'',childId:children[0]?.id||'',type:'Transcript',title:'',text:''});
+  return <Modal title={initial?'Edit saved material':'Save a material'} onClose={onClose}><form className="form-grid" onSubmit={e=>{e.preventDefault();if(form.title.trim()&&form.childId)onSave(form);}}>
+    {!children.length ? <div className="empty-inline span-two"><Users size={18}/><p>Add a student profile before saving a material.</p></div> : <>
+      <label className="span-two">Student<select required value={form.childId} onChange={e=>setForm({...form,childId:e.target.value})}>{children.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
+      <label>Type<select value={form.type} onChange={e=>setForm({...form,type:e.target.value})}>{['Transcript','Activity list','Past essay','Other'].map(t=><option key={t}>{t}</option>)}</select></label><label>Title<input required value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder="A clear name for this material"/></label>
+      <label className="span-two">Text<textarea required rows={8} value={form.text} onChange={e=>setForm({...form,text:e.target.value})} placeholder="Paste or write your own notes here. Nothing is sent anywhere."/></label>
+      <p className="form-note span-two"><ShieldCheck size={14}/> Stored locally in this browser, not encrypted, and never sent to a scholarship site.</p>
+      <div className="modal-actions span-two"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" type="submit">Save material</button></div>
+    </>}
+  </form></Modal>;
+}
+function Modal({title,children,onClose}:{title:string;children:ReactNode;onClose:()=>void}) {
+  useEffect(()=>{const fn=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn);},[onClose]);
+  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="eyebrow">COLLEGE PREP</span><h2 id="modal-title" className="font-editorial">{title}</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18}/></button></div>{children}</div></div>;
+}
+function NotFoundPage() { return <div className="not-found"><div className="empty-art"><GraduationCap size={23}/></div><span className="eyebrow">PAGE NOT FOUND</span><h1 className="font-editorial">That page wandered off.</h1><p>Let's get back to the family workspace.</p><Link href="/" className="button primary">Back to overview <ArrowRight size={14}/></Link></div>; }
+
+export default App;

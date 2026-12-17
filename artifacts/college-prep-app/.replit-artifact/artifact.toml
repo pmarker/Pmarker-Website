@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "College Prep App"
+description = "A private, browser-local scholarship planning app for families. Track child profiles, import and verify scholarships, understand eligibility matches, organize application materials and checklists, and review a weekly digest without storing Social Security numbers."
+version = "1.0.0"
+id = "artifacts/college-prep-app"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 20254
+
+[services.development]
+run = "pnpm --filter @workspace/college-prep-app run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/college-prep-app", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/college-prep-app/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "20254"
+BASE_PATH = "/"
