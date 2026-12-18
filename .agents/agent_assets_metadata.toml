@@ -1,0 +1,30 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "tdgaER0Q0N2W1Ob0XT8IM"
+uri = "file://research/notes.md"
+type = "text"
+title = "Research Notes: Pennsylvania Scholarships"
+description = "Scope, research plan, and verification checklist for the Pennsylvania scholarship list."
+logical_id = "f88c1d6e-c7f9-400a-97d3-d1fc5df99d74"
+content_hash = "sha256:6ac733c1ac4b2b3eb4417cc314bd7ff8cb89cf4380d983b80b37fe8065228af1"
+size = 2313
+mtime_ms = 1797568581296
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:e8eb25bc-85ea-4c89-97d5-456deb184e7e/f88c1d6e-c7f9-400a-97d3-d1fc5df99d74/38a725d7-6b48-424e-ae20-14b95b4e801f"
+storage_version_token = "1797568585061454"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "dWj2zbtSBrWTxvHjtce9C"
+uri = "file://research/pennsylvania-scholarship-list.md"
+type = "text"
+title = "Pennsylvania Scholarship Starter List"
+description = "Official application links, eligibility notes, and current or upcoming 2027 deadlines for Pennsylvania students."
+logical_id = "c98365e8-7575-4068-a7fb-480e8f9970b4"
+content_hash = "sha256:37039f2f5bd92de08055998e389ac1ebbbbd28c0b5433d563d548d5440938b5d"
+size = 24050
+mtime_ms = 1797569025889
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:e8eb25bc-85ea-4c89-97d5-456deb184e7e/c98365e8-7575-4068-a7fb-480e8f9970b4/b3f60330-18ab-4c58-ba64-71e134647222"
+storage_version_token = "1797569096467173"
+content_type = "text/markdown"
