@@ -7,6 +7,7 @@ type Award = { id: string; name: string; sponsor: string; amount: string; deadli
 type Task = { id: string; awardId: string; childId: string; text: string; done: boolean; materialId?: string };
 type Material = { id: string; childId: string; type: string; title: string; text: string };
 type Store = { children: Child[]; awards: Award[]; tasks: Task[]; materials: Material[] };
+type CsvImportResult = { imported: number; skipped: { rowNumber: number; name: string; reason: string }[] };
 const STORE_KEY = 'college-prep-local-v1';
 const blankStore: Store = { children: [], awards: [], tasks: [], materials: [] };
 const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -104,6 +105,7 @@ function App() {
   const [awardModal, setAwardModal] = useState<Award | null | false>(false);
   const [materialModal, setMaterialModal] = useState<Material | null | false>(false);
   const [csvRows, setCsvRows] = useState<string[][]>([]);
+  const [csvImportResult, setCsvImportResult] = useState<CsvImportResult | null>(null);
   const [columnMap, setColumnMap] = useState<Record<string, string>>({});
   const [pasteUrls, setPasteUrls] = useState('');
   const [query, setQuery] = useState('');
@@ -215,6 +217,7 @@ function App() {
   const readCsvFile = async (file?: File) => {
     if (!file) return;
     const text = await file.text(); const rows = parseCsv(text);
+    setCsvImportResult(null);
     setCsvRows(rows);
     const headers = rows[0] || [];
     const synonyms: Record<string, string[]> = { name: ['name', 'scholarship', 'award', 'title'], sponsor: ['sponsor', 'provider', 'organization', 'organization name'], amount: ['amount', 'award amount', 'value'], deadline: ['deadline', 'due date', 'closing date'], officialUrl: ['official url', 'url', 'website', 'link'], sourceUrl: ['source url', 'source'], states: ['state', 'states', 'location'], grades: ['grade', 'grades', 'year'], gpa: ['gpa', 'minimum gpa'], major: ['major', 'field of study'], traits: ['traits', 'eligibility traits'], eligibility: ['eligibility', 'description'], requirements: ['requirements', 'application requirements'], effort: ['effort', 'effort hours', 'hours'] };
@@ -224,15 +227,24 @@ function App() {
   };
   const importCsv = () => {
     if (!csvRows.length) return;
-    const next = [...store.awards]; let count = 0;
-    csvRows.slice(1).forEach(row => {
+    const next = [...store.awards]; let imported = 0;
+    const skipped: CsvImportResult['skipped'] = [];
+    csvRows.slice(1).forEach((row, index) => {
       const a = { ...emptyAward(), id: uid(), created: today() } as Award;
       Object.entries(columnMap).forEach(([key, idx]) => { if (idx !== '' && row[Number(idx)] !== undefined) (a as unknown as Record<string, string>)[key] = row[Number(idx)]; });
       if (a.officialUrl) a.officialUrl = safeHttpUrl(a.officialUrl);
       if (a.sourceUrl) a.sourceUrl = safeHttpUrl(a.sourceUrl);
-      if (a.name && (!a.deadline || a.deadline >= today()) && !next.some(x => dedupeKey(x) === dedupeKey(a))) { a.scamFlags = getScamFlags(a); next.push(a); count++; }
+      let reason = '';
+      if (!a.name.trim()) reason = 'Missing scholarship name';
+      else if (a.deadline && a.deadline < today()) reason = 'Deadline has passed';
+      else if (next.some(x => dedupeKey(x) === dedupeKey(a))) reason = 'Duplicate of an existing or earlier imported award';
+      if (reason) {
+        skipped.push({ rowNumber: index + 2, name: a.name.trim() || '(no name)', reason });
+        return;
+      }
+      a.scamFlags = getScamFlags(a); next.push(a); imported++;
     });
-    patch('awards', next); setCsvRows([]); if (fileRef.current) fileRef.current.value = ''; setToast(`${count} award${count === 1 ? '' : 's'} imported as unverified`);
+    patch('awards', next); setCsvImportResult({ imported, skipped }); setCsvRows([]); if (fileRef.current) fileRef.current.value = '';
   };
   const saveMaterial = (m: Material) => {
     patch('materials', m.id ? store.materials.map(x => x.id === m.id ? m : x) : [...store.materials, { ...m, id: uid() }]);
@@ -286,6 +298,13 @@ function App() {
             <button className="button primary full" onClick={importCsv}>Import {csvRows.length - 1} rows</button>
           </div>}
           <p className="tiny-help">Recognizes common heading synonyms. Imported records always begin unverified.</p>
+          {csvImportResult && <div className="csv-import-result" role="status" aria-live="polite">
+            <h4>Import complete</h4>
+            <p>{csvImportResult.imported} imported · {csvImportResult.skipped.length} skipped</p>
+            {csvImportResult.skipped.length > 0
+              ? <ul>{csvImportResult.skipped.map((row, index) => <li key={`${row.rowNumber}-${index}`}><b>CSV row {row.rowNumber}: {row.name}</b><span>{row.reason}</span></li>)}</ul>
+              : <p className="tiny-help">Every row was imported as an unverified award.</p>}
+          </div>}
         </div>
         <div className="panel import-panel"><div className="panel-head"><span className="icon-square coral"><Link2 size={17}/></span><div><h3>Save links to review</h3><p>We'll create a blank record from each URL.</p></div></div><textarea value={pasteUrls} onChange={e => setPasteUrls(e.target.value)} rows={4} placeholder="Paste official or source URLs, one per line" aria-label="Paste scholarship URLs" data-testid="input-paste-urls"/><button className="button secondary full" onClick={addLinks}><Plus size={15}/> Add pasted links</button><p className="tiny-help">No page is opened or read by this app. Add the award details yourself.</p></div>
       </div>
