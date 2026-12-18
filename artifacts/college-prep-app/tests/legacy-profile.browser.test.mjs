@@ -569,3 +569,66 @@ test('editing a student keeps their checklist and saved material attached after 
   assert.equal(reloadedMaterial.childId, student.id);
   assert.equal(reloadedMaterial.text, "Notes kept for the student's portfolio.");
 });
+
+test('an incomplete saved award does not hide a valid award and stays safe after reload', async () => {
+  const validAward = {
+    id: 'valid-award-after-damaged-entry',
+    name: 'Valid Award After Damaged Entry',
+    sponsor: 'Reliable Sponsor',
+    amount: '2500',
+    verification: 'unverified',
+    scamFlags: [],
+  };
+  const incompleteAward = {
+    id: 'incomplete-award-record',
+    name: 'Incomplete Award Record',
+    amount: { value: 500 },
+    states: 42,
+    deadline: ['not', 'a', 'date'],
+    scamFlags: ['A valid flag', null],
+  };
+  await page.evaluate(`(() => {
+    const stored = JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)}));
+    stored.awards = ${JSON.stringify([incompleteAward, validAward])};
+    localStorage.setItem(${JSON.stringify(storageKey)}, JSON.stringify(stored));
+  })()`);
+  await page.send('Page.reload', { ignoreCache: true });
+  await waitUntil('the app shell to render with a damaged award record', async () => (
+    await page.evaluate('Boolean(document.querySelector(".app-shell"))')
+  ));
+  await navigateWithApp('link-nav-scholarships', 'Scholarships');
+
+  const normalizedAward = await waitUntil('the incomplete award to be safely normalized', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).awards.find(award => award.id === 'incomplete-award-record')`,
+    );
+    return stored?.amount === '' && stored?.states === '' ? stored : undefined;
+  });
+  assert.equal(normalizedAward.scamFlags.length, 1);
+  assert.equal(normalizedAward.scamFlags[0], 'A valid flag');
+
+  const visibleAwards = await page.evaluate(`(() => ({
+    valid: document.querySelector('[data-testid="card-award-valid-award-after-damaged-entry"]')?.innerText || '',
+    incomplete: document.querySelector('[data-testid="card-award-incomplete-award-record"]')?.innerText || '',
+  }))()`);
+  assert.ok(visibleAwards.valid.includes(validAward.name), 'the intact award should remain visible');
+  assert.ok(visibleAwards.valid.includes('$2,500'));
+  assert.ok(visibleAwards.incomplete.includes(incompleteAward.name), 'the incomplete award should render safely');
+
+  await page.send('Page.reload', { ignoreCache: true });
+  await waitUntil('the app shell to render after reloading damaged award data', async () => (
+    await page.evaluate('Boolean(document.querySelector(".app-shell"))')
+  ));
+  await navigateWithApp('link-nav-scholarships', 'Scholarships');
+  const reloadedAwards = await page.evaluate(`(() => ({
+    valid: document.querySelector('[data-testid="card-award-valid-award-after-damaged-entry"]')?.innerText || '',
+    incomplete: document.querySelector('[data-testid="card-award-incomplete-award-record"]')?.innerText || '',
+    normalized: JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)}))
+      .awards.find(award => award.id === 'incomplete-award-record'),
+  }))()`);
+  assert.ok(reloadedAwards.valid.includes(validAward.name), 'the intact award should remain visible after reload');
+  assert.ok(reloadedAwards.incomplete.includes(incompleteAward.name), 'the incomplete award should remain safely rendered after reload');
+  assert.equal(reloadedAwards.normalized.amount, '');
+  assert.equal(reloadedAwards.normalized.states, '');
+  assert.deepEqual(reloadedAwards.normalized.scamFlags, ['A valid flag']);
+});

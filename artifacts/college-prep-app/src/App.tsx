@@ -79,17 +79,39 @@ const getScamFlags = (a: Partial<Award>) => {
 };
 const dedupeKey = (a: Partial<Award>) => [normalize(a.name || ''), normalize(a.sponsor || ''), normalize(a.officialUrl || '')].join('|');
 
-const normalizeAward = (award: Partial<Award>): Award => ({
-  ...emptyAward(),
-  ...award,
-  id: typeof award.id === 'string' ? award.id : uid(),
-  counties: award.counties || '',
-  schoolDistricts: award.schoolDistricts || '',
-  checklistItems: award.checklistItems || '',
-  sourceCheckedOn: award.sourceCheckedOn || '',
-  scamFlags: Array.isArray(award.scamFlags) ? award.scamFlags : [],
-  verification: award.verification === 'confirmed' ? 'confirmed' : 'unverified',
-});
+const normalizeAward = (value: unknown): Award => {
+  const award = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Partial<Record<keyof Award, unknown>>
+    : {};
+  const defaults = emptyAward();
+  const text = (key: keyof Award) => typeof award[key] === 'string' ? award[key] as string : '';
+  return {
+    id: text('id').trim() || uid(),
+    name: text('name'),
+    sponsor: text('sponsor'),
+    amount: text('amount'),
+    deadline: text('deadline'),
+    states: text('states'),
+    counties: text('counties'),
+    schoolDistricts: text('schoolDistricts'),
+    grades: text('grades'),
+    gpa: text('gpa'),
+    major: text('major'),
+    traits: text('traits'),
+    eligibility: text('eligibility'),
+    requirements: text('requirements'),
+    checklistItems: text('checklistItems'),
+    officialUrl: text('officialUrl'),
+    sourceUrl: text('sourceUrl'),
+    sourceCheckedOn: text('sourceCheckedOn'),
+    verification: award.verification === 'confirmed' ? 'confirmed' : 'unverified',
+    scamFlags: Array.isArray(award.scamFlags)
+      ? award.scamFlags.filter((flag): flag is string => typeof flag === 'string')
+      : [],
+    effort: text('effort'),
+    created: text('created') || defaults.created,
+  };
+};
 
 const normalizeChild = (value: unknown): Child | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
