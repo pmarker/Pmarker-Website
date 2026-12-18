@@ -9,6 +9,7 @@ import {
   normalizeDistrictEligibility,
   normalizeGradeEligibility,
   normalizeStateEligibility,
+  shouldShowUpcomingAward,
 } from './eligibility-matching';
 import { importCuratedCatalog } from './curated-catalog';
 import { parseCsv, type ScholarshipAward } from './scholarship-import';
@@ -68,6 +69,14 @@ test('eligibility comparisons normalize Pennsylvania, county, district, and comm
   assert.equal(matchesAllowedValue('College junior', 'Current postsecondary student', normalizeGradeEligibility), true);
   assert.equal(matchesAllowedValue('College junior', 'Undergraduate junior', normalizeGradeEligibility), true);
   assert.deepEqual(missingProfileTraits('U.S. citizen; leadership; financial need', 'U.S. citizen; leadership'), ['financial need']);
+});
+
+test('upcoming deadlines hide awards only when every student is not qualified', () => {
+  assert.equal(shouldShowUpcomingAward([]), true);
+  assert.equal(shouldShowUpcomingAward(['not qualified']), false);
+  assert.equal(shouldShowUpcomingAward(['not qualified', 'not qualified']), false);
+  assert.equal(shouldShowUpcomingAward(['not qualified', 'unknown']), true);
+  assert.equal(shouldShowUpcomingAward(['not qualified', 'qualified']), true);
 });
 
 test('application checklists create one set per child and avoid duplicate tasks', () => {

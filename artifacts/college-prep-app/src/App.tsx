@@ -7,7 +7,7 @@ import { localFoundationDirectories } from './lib/local-foundation-directories';
 import { importCsvRows, mapCsvHeaders, parseCsv, type CsvImportResult, type ScholarshipAward } from './lib/scholarship-import';
 import curatedCatalogCsv from './data/college-prep-scholarships.csv?raw';
 import { CURATED_CATALOG_VERSION, importCuratedCatalog } from './lib/curated-catalog';
-import { createChecklistTasks, matchesAllowedValue, missingProfileTraits, normalizeCountyEligibility, normalizeDistrictEligibility, normalizeGradeEligibility, normalizeStateEligibility, parseChecklistItems } from './lib/eligibility-matching';
+import { createChecklistTasks, matchesAllowedValue, missingProfileTraits, normalizeCountyEligibility, normalizeDistrictEligibility, normalizeGradeEligibility, normalizeStateEligibility, parseChecklistItems, shouldShowUpcomingAward } from './lib/eligibility-matching';
 
 type Child = { id: string; name: string; grade: string; gpa: string; state: string; major: string; activities: string; traits: string; county?: string; schoolDistrict?: string };
 type Award = ScholarshipAward;
@@ -404,7 +404,7 @@ function Fact({ label, value }: { label: string; value: string }) { return <div>
 function Empty({ title, text, action }: { title: string; text: string; action?: ReactNode }) { return <div className="empty-state"><div className="empty-art"><ClipboardList size={23}/><span/></div><h2 className="font-editorial">{title}</h2><p>{text}</p>{action}</div>; }
 
 function Overview({ store, matches, setAwardModal, setChildModal, setLoc }: { store: Store; matches: (a: Award,c: Child)=>{status:string;reasons:string[]}; setAwardModal: (v: Award | null)=>void; setChildModal: (v: Child | null)=>void; setLoc: (v: string)=>void }) {
-  const upcoming = store.awards.filter(a => a.deadline && a.deadline >= today()).sort((a,b) => a.deadline.localeCompare(b.deadline)).slice(0, 4);
+  const upcoming = store.awards.filter(a => a.deadline && a.deadline >= today() && shouldShowUpcomingAward(store.children.map(child => matches(a, child).status))).sort((a,b) => a.deadline.localeCompare(b.deadline)).slice(0, 4);
   const topMatches = store.awards.flatMap(a => store.children.map(c => ({ a,c,m:matches(a,c) })).filter(x => x.m.status !== 'not qualified')).slice(0, 5);
   const daysTo = (d: string) => Math.ceil((new Date(`${d}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86400000);
   return <section className="fade-up"><div className="hero-panel"><div className="hero-copy"><span className="eyebrow light">A CALMER WAY THROUGH FINANCIAL AID</span><h1 className="font-editorial">The important dates,<br/><em>all in one place.</em></h1><p>Make room for the conversations that matter. Keep scholarship leads, student details and next steps close at hand.</p><div className="hero-actions"><button className="button cream" onClick={() => setLoc('/scholarships')}>Review scholarships <ArrowRight size={15}/></button><button className="button hero-quiet" onClick={() => setChildModal(null)}><Plus size={15}/> Add a student</button></div></div><div className="hero-stamp"><div className="stamp-ring"><span>FAMILY<br/>FINANCIAL<br/>AID NOTES</span><Heart size={16}/></div><span className="stamp-line">organized at your pace</span></div><div className="hero-grain"/></div>
@@ -437,7 +437,7 @@ function AwardCard({ award:a, children, matches, tasks, materials, active, onTog
 
 function Digest({ store, matches }: { store: Store; matches:(a:Award,c:Child)=>{status:string;reasons:string[]} }) {
   const recent = store.awards.filter(a => { const d = new Date(`${a.created || today()}T00:00:00`); const age = (Date.now() - d.getTime()) / 86400000; return age <= 7; }).flatMap(a => store.children.map(c => ({a,c,m:matches(a,c)})).filter(x=>x.m.status !== 'not qualified'));
-  const upcoming = store.awards.filter(a=>a.deadline && a.deadline>=today()).sort((a,b)=>a.deadline.localeCompare(b.deadline)).slice(0,8);
+  const upcoming = store.awards.filter(a=>a.deadline && a.deadline>=today() && shouldShowUpcomingAward(store.children.map(child=>matches(a,child).status))).sort((a,b)=>a.deadline.localeCompare(b.deadline)).slice(0,8);
   return <section className="fade-up"><PageHeading eyebrow="A WEEKLY PAUSE" title="Your digest" desc="A quiet look at what changed and what is getting closer. This summary lives here in the app only."/>
     <div className="digest-date"><CalendarDays size={16}/><span>THIS WEEK</span><b>{new Date().toLocaleDateString('en-US',{month:'long',day:'numeric'})}</b><small>In-app summary · not email or a notification</small></div>
     <div className="digest-grid"><div className="panel digest-panel"><div className="digest-panel-head"><div className="digest-icon"><Heart size={17}/></div><div><span className="eyebrow">NEW IN YOUR WORKSPACE</span><h2 className="font-editorial">Possible matches</h2></div><b className="digest-count">{recent.length}</b></div>{recent.length ? recent.map(({a,c,m})=><div className="digest-line" key={`${a.id}-${c.id}`}><div><b>{a.name}</b><span>{c.name} · {m.status}</span></div><span className={`match-status ${m.status.replace(' ','-')}`}>{m.status}</span></div>) : <div className="digest-empty"><CircleHelp size={19}/><p>No new local matches in the last seven days. Add a profile or award lead to start comparing.</p></div>}</div>
