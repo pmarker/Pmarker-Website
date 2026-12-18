@@ -1,0 +1,1 @@
+- [Local service-area matching](local-service-area-matching.md) — Match only explicitly named county or district areas; missing matches are unknown, not ineligibility.

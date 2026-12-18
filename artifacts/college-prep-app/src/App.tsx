@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowDownUp, ArrowRight, Bookmark, CalendarDays, Check, 
 import { RecheckNotice } from './components/recheck-notice';
 import { importCsvRows, mapCsvHeaders, parseCsv, type CsvImportResult, type ScholarshipAward } from './lib/scholarship-import';
 
-type Child = { id: string; name: string; grade: string; gpa: string; state: string; major: string; activities: string; traits: string };
+type Child = { id: string; name: string; grade: string; gpa: string; state: string; major: string; activities: string; traits: string; county?: string; schoolDistrict?: string };
 type Award = ScholarshipAward;
 type Task = { id: string; awardId: string; childId: string; text: string; done: boolean; materialId?: string };
 type Material = { id: string; childId: string; type: string; title: string; text: string };
@@ -19,7 +19,8 @@ const nav = [
   { href: '/children', label: 'Children', icon: Users }, { href: '/materials', label: 'Materials', icon: FileText },
   { href: '/digest', label: 'Weekly digest', icon: CalendarDays }, { href: '/settings', label: 'Settings', icon: Settings },
 ];
-const scholarshipDirectories = [
+type DirectorySource = { name: string; url: string; serviceAreas?: { type: 'county' | 'school district'; name: string }[]; regionNote?: string };
+const scholarshipDirectories: { title: string; description: string; sources: DirectorySource[] }[] = [
   {
     title: 'National discovery sources',
     description: 'Search for more leads, then verify each award with its sponsor.',
@@ -44,15 +45,15 @@ const scholarshipDirectories = [
     title: 'Regional community foundations',
     description: 'These directories can surface donor-funded awards tied to a county, school, or service area.',
     sources: [
-      { name: 'Lancaster County Community Foundation', url: 'https://www.lancfound.org/grant/general-scholarships' },
-      { name: 'Community Foundation for the Alleghenies', url: 'https://www.cfalleghenies.org/scholarships' },
-      { name: 'Scranton Area Community Foundation', url: 'https://safdn.org/scholarship-application' },
-      { name: 'The Foundation for Enhancing Communities', url: 'https://www.tfec.org/scholarships' },
-      { name: 'First Community Foundation Partnership of Pennsylvania', url: 'https://www.fcfpartnership.org/grants-scholarships/scholarships/' },
-      { name: 'Central Pennsylvania Community Foundation', url: 'https://centralpagives.org/ways-to-receive/scholarships/' },
-      { name: 'Erie Community Foundation', url: 'https://eriecommunityfoundation.org/scholarships/' },
-      { name: 'Philadelphia Foundation', url: 'https://www.philafound.org/students/apply-for-a-scholarship' },
-      { name: 'The Pittsburgh Foundation', url: 'https://pittsburghfoundation.org/scholarshipsearch' },
+      { name: 'Lancaster County Community Foundation', url: 'https://www.lancfound.org/grant/general-scholarships', serviceAreas: [{ type: 'county', name: 'Lancaster' }], regionNote: 'Lancaster County' },
+      { name: 'Community Foundation for the Alleghenies', url: 'https://www.cfalleghenies.org/scholarships', regionNote: 'Awards may be based on specific counties or school districts; check the portal for the award-level list.' },
+      { name: 'Scranton Area Community Foundation', url: 'https://safdn.org/scholarship-application', regionNote: 'Scranton-area donor funds; residence and school requirements vary by fund.' },
+      { name: 'The Foundation for Enhancing Communities', url: 'https://www.tfec.org/scholarships', regionNote: 'South Central Pennsylvania; the reviewed summary does not name specific counties.' },
+      { name: 'First Community Foundation Partnership of Pennsylvania', url: 'https://www.fcfpartnership.org/grants-scholarships/scholarships/', serviceAreas: [{ type: 'county', name: 'Lycoming' }, { type: 'county', name: 'Tioga' }], regionNote: 'Lycoming and Tioga Counties are named; other eligibility may be tied to specific school districts.' },
+      { name: 'Central Pennsylvania Community Foundation', url: 'https://centralpagives.org/ways-to-receive/scholarships/', regionNote: 'Regional opportunities; the reviewed summary does not name specific counties or districts.' },
+      { name: 'Erie Community Foundation', url: 'https://eriecommunityfoundation.org/scholarships/', regionNote: 'Includes affiliate awards; the reviewed summary does not name specific service counties.' },
+      { name: 'Philadelphia Foundation', url: 'https://www.philafound.org/students/apply-for-a-scholarship', serviceAreas: ['Bucks', 'Chester', 'Montgomery', 'Delaware', 'Philadelphia'].map(name => ({ type: 'county' as const, name })), regionNote: 'Bucks, Chester, Montgomery, Delaware, and Philadelphia Counties, subject to award-specific exceptions.' },
+      { name: 'The Pittsburgh Foundation', url: 'https://pittsburghfoundation.org/scholarshipsearch', regionNote: 'Award-level directory; review each listing for its service area.' },
     ],
   },
 ];
@@ -63,6 +64,18 @@ const money = (v: string) => {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(amount);
 };
 const normalize = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+const normalizeServiceArea = (area: { type: 'county' | 'school district'; name: string }) =>
+  area.type === 'county' ? normalize(area.name).replace(/county$/, '') : normalize(area.name);
+const directoryAreaStatus = (source: { serviceAreas?: { type: 'county' | 'school district'; name: string }[] }, child?: Child) => {
+  if (!child) return 'no-profile';
+  const areas: { type: 'county' | 'school district'; name: string }[] = [];
+  if (child.county?.trim()) areas.push({ type: 'county', name: child.county });
+  if (child.schoolDistrict?.trim()) areas.push({ type: 'school district', name: child.schoolDistrict });
+  if (!areas.length) return 'no-location';
+  return source.serviceAreas?.some(serviceArea => areas.some(area =>
+    area.type === serviceArea.type && normalizeServiceArea(area) === normalizeServiceArea(serviceArea),
+  )) ? 'matched' : 'unlisted';
+};
 const safeHttpUrl = (value: string) => {
   if (!value.trim()) return '';
   try {
@@ -109,6 +122,7 @@ function App() {
   useEffect(() => { if (!toast) return undefined; const t = window.setTimeout(() => setToast(''), 3200); return () => clearTimeout(t); }, [toast]);
   const patch = <K extends keyof Store>(key: K, value: Store[K]) => setStore(s => ({ ...s, [key]: value }));
   const children = store.children;
+  const directoryProfile = children.find(c => c.id === filterChild);
   const taskCount = store.tasks.filter(t => !t.done).length;
 
   const matches = (award: Award, child: Child) => {
@@ -285,16 +299,30 @@ function App() {
       <section className="directory-section" aria-labelledby="directory-heading">
         <div className="section-title directory-heading"><div><span className="eyebrow">KEEP SEARCHING</span><h2 id="directory-heading" className="font-editorial">Scholarship directories</h2></div></div>
         <p className="directory-intro">Use these links as discovery sources to find possible leads. Confirm current eligibility and deadlines, then apply through the scholarship provider’s official page. Some providers use an outside application portal.</p>
-        <div className="directory-grid">{scholarshipDirectories.map(group => <article className="panel directory-card" key={group.title}>
+         <div className="directory-location-check">
+           <label>Check regional listings for <select value={filterChild} onChange={e => setFilterChild(e.target.value)} aria-label="Choose a student for regional foundation matching"><option value="all">Choose a student</option>{children.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
+           <p>{directoryProfile?.county || directoryProfile?.schoolDistrict
+             ? `Comparing ${directoryProfile.name}'s profile location with the service areas named by each directory.`
+             : 'Add a county or school district to a student profile to highlight named service areas.'}</p>
+         </div>
+         <div className="directory-grid">{scholarshipDirectories.map(group => <article className="panel directory-card" key={group.title}>
           <h3>{group.title}</h3><p>{group.description}</p>
-          <ul>{group.sources.map(source => <li key={source.name}><a href={source.url} target="_blank" rel="noopener noreferrer" data-testid={`link-directory-${source.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{source.name}<ExternalLink size={13} aria-hidden="true"/></a></li>)}</ul>
+           <ul>{[...group.sources].sort((a, b) => Number(directoryAreaStatus(b, directoryProfile) === 'matched') - Number(directoryAreaStatus(a, directoryProfile) === 'matched')).map(source => {
+             const areaStatus = group.title === 'Regional community foundations' ? directoryAreaStatus(source, directoryProfile) : '';
+             return <li key={source.name}>
+               <a href={source.url} target="_blank" rel="noopener noreferrer" data-testid={`link-directory-${source.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{source.name}<ExternalLink size={13} aria-hidden="true"/></a>
+               {areaStatus && <span className={`directory-area-status ${areaStatus}`}>{areaStatus === 'matched' ? 'Area listed' : areaStatus === 'unlisted' ? 'No exact area listed' : areaStatus === 'no-location' ? 'Add profile location' : 'Choose a student'}</span>}
+               {source.regionNote && <small className="directory-region-note">{source.regionNote}</small>}
+             </li>;
+           })}</ul>
         </article>)}</div>
+         <p className="directory-eligibility-note"><ShieldCheck size={15}/> A listed area is only a discovery hint. Always confirm current service-area rules and award eligibility directly with the foundation.</p>
       </section>
       <p className="stop-note"><ShieldCheck size={16}/> Stop before submitting: this workspace helps organize, not apply. Review every requirement and complete any application yourself on the sponsor's site.</p>
     </section>)}</Route>
     <Route path="/children">{shell(<section className="fade-up"><PageHeading eyebrow="THE PEOPLE BEHIND THE PLAN" title="Children" desc="Keep each student's details together to make eligibility checks more useful." action={<button className="button primary" onClick={() => setChildModal(null)}><Plus size={16}/> Add child</button>}/>
       {!children.length ? <Empty title="Start with a student profile" text="Add a nickname and the details you want to use for matching. Only enter information you're comfortable keeping in this browser." action={<button className="button primary" onClick={() => setChildModal(null)}><Plus size={15}/> Add a child</button>}/> :
-      <div className="children-grid">{children.map((c, i) => <article className="child-card panel" key={c.id}><div className="child-top"><div className={`avatar avatar-${i % 3}`}>{c.name.slice(0, 1).toUpperCase()}</div><div><span className="eyebrow">STUDENT PROFILE</span><h2>{c.name}</h2></div><button className="icon-button" aria-label={`Edit ${c.name}`} onClick={() => setChildModal(c)}><Settings size={16}/></button></div><div className="profile-facts"><Fact label="Grade" value={c.grade}/><Fact label="GPA" value={c.gpa}/><Fact label="State" value={c.state}/><Fact label="Intended major" value={c.major}/></div><div className="profile-copy"><span>Activities</span><p>{c.activities || 'Not added yet'}</p></div><div className="profile-copy"><span>Eligibility traits</span><p>{c.traits || 'Not added yet'}</p></div><div className="child-footer"><button className="button secondary" onClick={() => { setChildPage(c.id); setLoc('/scholarships'); setFilterChild(c.id); }}><Search size={14}/> Find matches</button><button className="text-danger" onClick={() => removeChild(c.id)}><Trash2 size={14}/> Delete profile</button></div></article>)}</div>}</section>)}</Route>
+       <div className="children-grid">{children.map((c, i) => <article className="child-card panel" key={c.id}><div className="child-top"><div className={`avatar avatar-${i % 3}`}>{c.name.slice(0, 1).toUpperCase()}</div><div><span className="eyebrow">STUDENT PROFILE</span><h2>{c.name}</h2></div><button className="icon-button" aria-label={`Edit ${c.name}`} onClick={() => setChildModal(c)}><Settings size={16}/></button></div><div className="profile-facts"><Fact label="Grade" value={c.grade}/><Fact label="GPA" value={c.gpa}/><Fact label="State" value={c.state}/><Fact label="Intended major" value={c.major}/><Fact label="County" value={c.county || ''}/><Fact label="School district" value={c.schoolDistrict || ''}/></div><div className="profile-copy"><span>Activities</span><p>{c.activities || 'Not added yet'}</p></div><div className="profile-copy"><span>Eligibility traits</span><p>{c.traits || 'Not added yet'}</p></div><div className="child-footer"><button className="button secondary" onClick={() => { setChildPage(c.id); setLoc('/scholarships'); setFilterChild(c.id); }}><Search size={14}/> Find matches</button><button className="text-danger" onClick={() => removeChild(c.id)}><Trash2 size={14}/> Delete profile</button></div></article>)}</div>}</section>)}</Route>
     <Route path="/materials">{shell(<section className="fade-up"><PageHeading eyebrow="REUSE WITH CARE" title="Materials" desc="Save text you already have so you can reference it while planning. Nothing is submitted for you." action={<button className="button primary" onClick={() => setMaterialModal(null)}><Plus size={16}/> Save material</button>}/>
       {!store.materials.length ? <Empty title="A home for useful drafts" text="Save a transcript note, activities list, or a past essay in your own words. These stay in this browser and are never sent to scholarship sites." action={<button className="button primary" onClick={() => setMaterialModal(null)}><Plus size={15}/> Save a material</button>}/> : <div className="materials-layout"><aside className="materials-filter"><span className="eyebrow">BY STUDENT</span><button className={childPage === 'all' ? 'filter-item chosen' : 'filter-item'} onClick={() => setChildPage('all')}>Everyone <b>{store.materials.length}</b></button>{children.map(c => <button key={c.id} className={childPage === c.id ? 'filter-item chosen' : 'filter-item'} onClick={() => setChildPage(c.id)}>{c.name}<b>{store.materials.filter(m => m.childId === c.id).length}</b></button>)}</aside><div className="material-list">{store.materials.filter(m => childPage === 'all' || m.childId === childPage).map(m => <article className="material-card panel" key={m.id}><div className="material-symbol"><FileText size={19}/></div><div className="material-main"><span className="eyebrow">{m.type} · {children.find(c => c.id === m.childId)?.name || 'Profile removed'}</span><h3>{m.title}</h3><p>{m.text.slice(0, 220)}{m.text.length > 220 ? '…' : ''}</p></div><div className="material-actions"><button className="icon-button" aria-label="Edit material" onClick={() => setMaterialModal(m)}><Settings size={16}/></button><button className="icon-button danger-icon" aria-label="Delete material" onClick={() => { if (window.confirm(`Delete ${m.title}?`)) { patch('materials', store.materials.filter(x => x.id !== m.id)); patch('tasks', store.tasks.map(t => t.materialId === m.id ? { ...t, materialId: undefined } : t)); } }}><Trash2 size={16}/></button></div></article>)}</div></div>}
       <div className="quiet-callout"><AlertTriangle size={16}/><p>Use saved materials only as references. Review and write any application responses yourself; this tool will not write essays or fill forms.</p></div>
@@ -356,12 +384,13 @@ function Digest({ store, matches }: { store: Store; matches:(a:Award,c:Child)=>{
 }
 
 function ChildEditor({ initial, onClose, onSave }: { initial: Child | null; onClose:()=>void; onSave:(c:Child)=>void }) {
-  const [form,setForm]=useState<Child>(initial || {id:'',name:'',grade:'',gpa:'',state:'',major:'',activities:'',traits:''});
+  const [form,setForm]=useState<Child>({...{id:'',name:'',grade:'',gpa:'',state:'',major:'',activities:'',traits:''}, ...initial, county:initial?.county || '', schoolDistrict:initial?.schoolDistrict || ''});
   const update=(key:keyof Child,value:string)=>setForm({...form,[key]:value});
   return <Modal title={initial?'Edit student profile':'Add a student'} onClose={onClose}><form onSubmit={e=>{e.preventDefault();if(form.name.trim())onSave(form);}} className="form-grid">
     <label className="span-two">Name or nickname<input autoFocus required value={form.name} onChange={e=>update('name',e.target.value)} placeholder="What should we call them?"/></label>
     <label>Current grade<input value={form.grade} onChange={e=>update('grade',e.target.value)} placeholder="e.g. 11th grade"/></label><label>GPA<input value={form.gpa} onChange={e=>update('gpa',e.target.value)} placeholder="Optional, e.g. 3.6"/></label>
     <label>State<input value={form.state} onChange={e=>update('state',e.target.value)} placeholder="e.g. Oregon"/></label><label>Intended major<input value={form.major} onChange={e=>update('major',e.target.value)} placeholder="e.g. Environmental science"/></label>
+    <label>County (optional)<input value={form.county || ''} onChange={e=>update('county',e.target.value)} placeholder="e.g. Lancaster"/></label><label>School district (optional)<input value={form.schoolDistrict || ''} onChange={e=>update('schoolDistrict',e.target.value)} placeholder="e.g. Example Area School District"/></label>
     <label className="span-two">Activities<textarea value={form.activities} onChange={e=>update('activities',e.target.value)} placeholder="Clubs, work, volunteering, interests"/></label><label className="span-two">Eligibility traits<textarea value={form.traits} onChange={e=>update('traits',e.target.value)} placeholder="Traits that may matter for eligibility (optional)"/></label>
     <p className="form-note span-two"><ShieldCheck size={14}/> No Social Security number fields. Only add details you choose to keep on this device.</p>
     <div className="modal-actions span-two"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" type="submit">{initial?'Save profile':'Create profile'}</button></div>
