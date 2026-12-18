@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
-import { AlertTriangle, ArrowDownUp, ArrowRight, Bookmark, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, FileText, Filter, GraduationCap, Heart, Home, Import, Link2, Plus, Search, Settings, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowDownUp, ArrowRight, Bookmark, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, ExternalLink, FileText, Filter, GraduationCap, Heart, Home, Import, Link2, Plus, Search, Settings, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 
 type Child = { id: string; name: string; grade: string; gpa: string; state: string; major: string; activities: string; traits: string };
 type Award = { id: string; name: string; sponsor: string; amount: string; deadline: string; states: string; grades: string; gpa: string; major: string; traits: string; eligibility: string; requirements: string; officialUrl: string; sourceUrl: string; verification: 'unverified' | 'confirmed'; scamFlags: string[]; effort: string; created: string };
@@ -16,6 +16,43 @@ const nav = [
   { href: '/', label: 'Overview', icon: Home }, { href: '/scholarships', label: 'Scholarships', icon: Bookmark },
   { href: '/children', label: 'Children', icon: Users }, { href: '/materials', label: 'Materials', icon: FileText },
   { href: '/digest', label: 'Weekly digest', icon: CalendarDays }, { href: '/settings', label: 'Settings', icon: Settings },
+];
+const scholarshipDirectories = [
+  {
+    title: 'National discovery sources',
+    description: 'Search for more leads, then verify each award with its sponsor.',
+    sources: [
+      { name: 'CareerOneStop Scholarship Finder', url: 'https://www.careeronestop.org/Toolkit/Training/find-scholarships.aspx' },
+      { name: 'BigFuture Scholarship Search', url: 'https://bigfuture.collegeboard.org/scholarship-search' },
+    ],
+  },
+  {
+    title: 'Pennsylvania state aid',
+    description: 'Official PHEAA program information. Review each program’s requirements and application steps.',
+    sources: [
+      { name: 'PHEAA', url: 'https://www.pheaa.org/' },
+      { name: 'Grow PA Scholarship Grant', url: 'https://www.pheaa.org/funding-opportunities/grow-pa-scholarship-grant-program' },
+      { name: 'PA State Grant', url: 'https://www.pheaa.org/grants/state-grant-program/apply-renew' },
+      { name: 'PA-TIP', url: 'https://www.pheaa.org/funding-opportunities/pa-tip/pa-tip-faq' },
+      { name: 'PATH', url: 'https://www.pheaa.org/funding-opportunities/other-educational-aid/path' },
+      { name: 'Ready to Succeed Scholarship', url: 'https://www.pheaa.org/funding-opportunities/other-educational-aid/rtss' },
+    ],
+  },
+  {
+    title: 'Regional community foundations',
+    description: 'These directories can surface donor-funded awards tied to a county, school, or service area.',
+    sources: [
+      { name: 'Lancaster County Community Foundation', url: 'https://www.lancfound.org/grant/general-scholarships' },
+      { name: 'Community Foundation for the Alleghenies', url: 'https://www.cfalleghenies.org/scholarships' },
+      { name: 'Scranton Area Community Foundation', url: 'https://safdn.org/scholarship-application' },
+      { name: 'The Foundation for Enhancing Communities', url: 'https://www.tfec.org/scholarships' },
+      { name: 'First Community Foundation Partnership of Pennsylvania', url: 'https://www.fcfpartnership.org/grants-scholarships/scholarships/' },
+      { name: 'Central Pennsylvania Community Foundation', url: 'https://centralpagives.org/ways-to-receive/scholarships/' },
+      { name: 'Erie Community Foundation', url: 'https://eriecommunityfoundation.org/scholarships/' },
+      { name: 'Philadelphia Foundation', url: 'https://www.philafound.org/students/apply-for-a-scholarship' },
+      { name: 'The Pittsburgh Foundation', url: 'https://pittsburghfoundation.org/scholarshipsearch' },
+    ],
+  },
 ];
 const money = (v: string) => {
   if (!v) return 'Amount not listed';
@@ -259,6 +296,14 @@ function App() {
         <button className="button subtle" onClick={removeExpired}><Trash2 size={15}/> Remove expired</button>
       </div>
       {visibleAwards.length ? <div className="award-list">{visibleAwards.map(a => <AwardCard key={a.id} award={a} children={children} matches={matches} tasks={store.tasks.filter(t => t.awardId === a.id)} materials={store.materials} active={activeAward === a.id} onToggle={() => setActiveAward(activeAward === a.id ? '' : a.id)} onEdit={() => setAwardModal(a)} onDelete={() => { if (window.confirm(`Remove ${a.name}?`)) { patch('awards', store.awards.filter(x => x.id !== a.id)); patch('tasks', store.tasks.filter(t => t.awardId !== a.id)); } }} onVerify={() => confirmPageVisit(a)} taskChild={taskChild[a.id] || children[0]?.id || ''} setTaskChild={id => setTaskChild({ ...taskChild, [a.id]: id })} taskText={taskText[a.id] || ''} setTaskText={v => setTaskText({ ...taskText, [a.id]: v })} addTask={() => addTask(a.id)} toggleTask={toggleTask} removeTask={id => patch('tasks', store.tasks.filter(t => t.id !== id))} attachMaterial={attachMaterial}/>)}</div> : <Empty title={store.awards.length ? 'No awards match those filters' : 'Your shelf is ready'} text={store.awards.length ? 'Try another search or loosen a filter.' : 'Import a CSV, paste a link you found, or add an award by hand. There are no sample listings.'} action={!store.awards.length ? <button className="button primary" onClick={() => setAwardModal(null)}><Plus size={15}/> Add your first award</button> : undefined}/>}
+      <section className="directory-section" aria-labelledby="directory-heading">
+        <div className="section-title directory-heading"><div><span className="eyebrow">KEEP SEARCHING</span><h2 id="directory-heading" className="font-editorial">Scholarship directories</h2></div></div>
+        <p className="directory-intro">Use these links as discovery sources to find possible leads. Confirm current eligibility and deadlines, then apply through the scholarship provider’s official page. Some providers use an outside application portal.</p>
+        <div className="directory-grid">{scholarshipDirectories.map(group => <article className="panel directory-card" key={group.title}>
+          <h3>{group.title}</h3><p>{group.description}</p>
+          <ul>{group.sources.map(source => <li key={source.name}><a href={source.url} target="_blank" rel="noopener noreferrer" data-testid={`link-directory-${source.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{source.name}<ExternalLink size={13} aria-hidden="true"/></a></li>)}</ul>
+        </article>)}</div>
+      </section>
       <p className="stop-note"><ShieldCheck size={16}/> Stop before submitting: this workspace helps organize, not apply. Review every requirement and complete any application yourself on the sponsor's site.</p>
     </section>)}</Route>
     <Route path="/children">{shell(<section className="fade-up"><PageHeading eyebrow="THE PEOPLE BEHIND THE PLAN" title="Children" desc="Keep each student's details together to make eligibility checks more useful." action={<button className="button primary" onClick={() => setChildModal(null)}><Plus size={16}/> Add child</button>}/>
