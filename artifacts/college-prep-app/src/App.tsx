@@ -131,6 +131,20 @@ const normalizeChild = (value: unknown): Child | null => {
   });
 };
 
+const normalizeTask = (value: unknown): Task | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const task = value as Partial<Record<keyof Task, unknown>>;
+  const text = (key: keyof Task) => typeof task[key] === 'string' ? task[key] as string : '';
+  return {
+    id: text('id').trim() || uid(),
+    awardId: text('awardId').trim(),
+    childId: text('childId').trim(),
+    text: text('text'),
+    done: typeof task.done === 'boolean' ? task.done : false,
+    ...(typeof task.materialId === 'string' && task.materialId ? { materialId: task.materialId } : {}),
+  };
+};
+
 const initializeStore = (): Store => {
   let saved: Partial<Store> = {};
   try {
@@ -146,7 +160,9 @@ const initializeStore = (): Store => {
       ? saved.children.map(normalizeChild).filter((child): child is Child => child !== null)
       : [],
     awards: Array.isArray(saved.awards) ? saved.awards.map(award => normalizeAward(award)) : [],
-    tasks: Array.isArray(saved.tasks) ? saved.tasks : [],
+    tasks: Array.isArray(saved.tasks)
+      ? saved.tasks.map(normalizeTask).filter((task): task is Task => task !== null)
+      : [],
     materials: Array.isArray(saved.materials) ? saved.materials : [],
   };
   if (base.curatedCatalogVersion === CURATED_CATALOG_VERSION) return base;

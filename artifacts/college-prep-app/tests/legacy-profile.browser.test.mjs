@@ -632,3 +632,95 @@ test('an incomplete saved award does not hide a valid award and stays safe after
   assert.equal(reloadedAwards.normalized.states, '');
   assert.deepEqual(reloadedAwards.normalized.scamFlags, ['A valid flag']);
 });
+
+test('an incomplete saved checklist item does not block a valid item or award details', async () => {
+  const award = {
+    id: 'award-with-incomplete-checklist',
+    name: 'Award With Incomplete Checklist',
+    sponsor: 'Reliable Sponsor',
+    amount: '1200',
+    verification: 'unverified',
+    scamFlags: [],
+  };
+  const validTask = {
+    id: 'valid-checklist-item',
+    awardId: award.id,
+    childId: legacyProfile.id,
+    text: 'Request a transcript',
+    done: false,
+  };
+  await page.evaluate(`(() => {
+    const stored = JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)}));
+    stored.awards = ${JSON.stringify([award])};
+    stored.tasks = ${JSON.stringify([
+      {
+        awardId: award.id,
+        childId: legacyProfile.id,
+        text: { unexpected: 'object value' },
+        done: 'not a boolean',
+      },
+      validTask,
+    ])};
+    localStorage.setItem(${JSON.stringify(storageKey)}, JSON.stringify(stored));
+  })()`);
+  await page.send('Page.reload', { ignoreCache: true });
+  await waitUntil('the app shell to render with an incomplete checklist item', async () => (
+    await page.evaluate('Boolean(document.querySelector(".app-shell"))')
+  ));
+  await navigateWithApp('link-nav-scholarships', 'Scholarships');
+  await page.evaluate(`document.querySelector('[data-testid="card-award-${award.id}"] .award-main').click()`);
+  await waitForText(validTask.text);
+
+  const normalizedTasks = await waitUntil('the incomplete task to be safely normalized', async () => {
+    const tasks = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).tasks`,
+    );
+    return tasks.length === 2 && tasks.some(task => task.text === '' && task.done === false)
+      ? tasks
+      : undefined;
+  });
+  const normalizedIncompleteTask = normalizedTasks.find(task => task.text === '');
+  assert.ok(normalizedIncompleteTask.id, 'the incomplete checklist item should receive a stable ID');
+  assert.ok(
+    await page.evaluate(`(() => {
+      const row = [...document.querySelectorAll('.task-row')]
+        .find(item => item.innerText.includes(${JSON.stringify(validTask.text)}));
+      return Boolean(row && row.querySelector('button.checkbox'));
+    })()`),
+    'the valid checklist item should remain interactive',
+  );
+
+  await page.evaluate(`(() => {
+    const row = [...document.querySelectorAll('.task-row')]
+      .find(item => item.innerText.includes(${JSON.stringify(validTask.text)}));
+    row.querySelector('button.checkbox').click();
+  })()`);
+  await waitUntil('the valid checklist item to be marked complete', async () => {
+    const task = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).tasks.find(item => item.id === ${JSON.stringify(validTask.id)})`,
+    );
+    return task?.done === true ? task : undefined;
+  });
+
+  await page.send('Page.reload', { ignoreCache: true });
+  await waitUntil('the app shell to render after reloading checklist data', async () => (
+    await page.evaluate('Boolean(document.querySelector(".app-shell"))')
+  ));
+  await navigateWithApp('link-nav-scholarships', 'Scholarships');
+  await page.evaluate(`document.querySelector('[data-testid="card-award-${award.id}"] .award-main').click()`);
+  await waitForText(validTask.text);
+  const reloadedChecklist = await page.evaluate(`(() => {
+    const tasks = JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).tasks;
+    const row = [...document.querySelectorAll('.task-row')]
+      .find(item => item.innerText.includes(${JSON.stringify(validTask.text)}));
+    return {
+      task: tasks.find(item => item.id === ${JSON.stringify(validTask.id)}),
+      checkboxChecked: row?.querySelector('button.checkbox')?.classList.contains('checked') || false,
+      incompleteTask: tasks.find(item => item.id === ${JSON.stringify(normalizedIncompleteTask.id)}),
+    };
+  })()`);
+  assert.equal(reloadedChecklist.task.done, true);
+  assert.equal(reloadedChecklist.checkboxChecked, true);
+  assert.equal(reloadedChecklist.incompleteTask.text, '');
+  assert.equal(reloadedChecklist.incompleteTask.done, false);
+});
