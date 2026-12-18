@@ -2,7 +2,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import { AlertTriangle, ArrowDownUp, ArrowRight, Bookmark, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, ExternalLink, FileText, Filter, GraduationCap, Heart, Home, Import, Link2, Plus, Search, Settings, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import { RecheckNotice } from './components/recheck-notice';
-import { directoryAreaStatus, normalizeChildLocation, type ServiceArea } from './lib/local-foundation-matching';
+import { directoryAreaStatus, normalizeChildLocation } from './lib/local-foundation-matching';
+import { localFoundationDirectories } from './lib/local-foundation-directories';
 import { importCsvRows, mapCsvHeaders, parseCsv, type CsvImportResult, type ScholarshipAward } from './lib/scholarship-import';
 import curatedCatalogCsv from './data/college-prep-scholarships.csv?raw';
 import { CURATED_CATALOG_VERSION, importCuratedCatalog } from './lib/curated-catalog';
@@ -23,14 +24,7 @@ const nav = [
   { href: '/children', label: 'Children', icon: Users }, { href: '/materials', label: 'Materials', icon: FileText },
   { href: '/digest', label: 'Weekly digest', icon: CalendarDays }, { href: '/settings', label: 'Settings', icon: Settings },
 ];
-type DirectorySource = {
-  name: string;
-  url: string;
-  serviceAreas?: ServiceArea[];
-  serviceAreaEvidence?: { name: string; url: string }[];
-  regionNote?: string;
-};
-const scholarshipDirectories: { title: string; description: string; sources: DirectorySource[] }[] = [
+const scholarshipDirectories: { title: string; description: string; sources: typeof localFoundationDirectories }[] = [
   {
     title: 'National discovery sources',
     description: 'Search for more leads, then verify each award with its sponsor.',
@@ -54,105 +48,7 @@ const scholarshipDirectories: { title: string; description: string; sources: Dir
   {
     title: 'Regional community foundations',
     description: 'These directories can surface donor-funded awards tied to a county, school, or service area.',
-    sources: [
-      { name: 'Lancaster County Community Foundation', url: 'https://www.lancfound.org/grant/general-scholarships', serviceAreas: [{ type: 'county', name: 'Lancaster' }], regionNote: 'Lancaster County' },
-      {
-        name: 'Community Foundation for the Alleghenies',
-        url: 'https://www.cfalleghenies.org/scholarships',
-        serviceAreas: [
-          { type: 'school district', name: 'United School District' },
-          { type: 'school district', name: 'North Star School District' },
-          { type: 'school district', name: 'Richland School District' },
-          { type: 'school district', name: 'Westmont School District' },
-        ],
-        serviceAreaEvidence: [
-          { name: 'United School District', url: 'https://www.cfalleghenies.org/wp-content/uploads/2026/12/United-High-School-2027.pdf' },
-          { name: 'North Star School District', url: 'https://www.cfalleghenies.org/wp-content/uploads/2026/12/North-Star-High-School-2027.pdf' },
-          { name: 'Richland School District', url: 'https://www.cfalleghenies.org/wp-content/uploads/2026/12/Bishop-McCort-High-School-2027.pdf' },
-          { name: 'Westmont School District', url: 'https://www.cfalleghenies.org/wp-content/uploads/2026/12/Bishop-McCort-High-School-2027.pdf' },
-        ],
-        regionNote: 'Award-specific district examples only; these do not describe every fund or the full service area.',
-      },
-      {
-        name: 'Scranton Area Community Foundation',
-        url: 'https://safdn.org/scholarship-application',
-        serviceAreas: [{ type: 'school district', name: 'North Pocono School District' }],
-        serviceAreaEvidence: [
-          { name: 'North Pocono School District', url: 'https://safdn.org/charitable-funds/alan-b-cunningham-scholarship-fund' },
-        ],
-        regionNote: 'North Pocono is one award-specific example; residence and school requirements vary by fund.',
-      },
-      {
-        name: 'The Foundation for Enhancing Communities',
-        url: 'https://www.tfec.org/scholarships',
-        serviceAreas: [
-          { type: 'school district', name: 'Mechanicsburg Area School District' },
-          { type: 'school district', name: 'Steelton-Highspire School District' },
-          { type: 'school district', name: 'Susquehanna Township School District' },
-          { type: 'school district', name: 'Central Dauphin School District' },
-          { type: 'school district', name: 'West Perry School District' },
-        ],
-        serviceAreaEvidence: [
-          { name: 'Mechanicsburg Area School District', url: 'https://www.tfec.org/scholarships-archive/operation-wildcat-scholarship-fund/' },
-          { name: 'Steelton-Highspire School District', url: 'https://www.tfec.org/scholarships/leon-lowengard-scholarship/' },
-          { name: 'Susquehanna Township School District', url: 'https://www.tfec.org/scholarships/leon-lowengard-scholarship/' },
-          { name: 'Central Dauphin School District', url: 'https://www.tfec.org/scholarships-archive/bernice-m-brightbill-fund/' },
-          { name: 'West Perry School District', url: 'https://www.tfec.org/scholarships-archive/baird-and-mary-jane-collins-scholarship-fund/' },
-        ],
-        regionNote: 'Award-specific district examples only; coverage varies across the foundation’s funds.',
-      },
-      {
-        name: 'First Community Foundation Partnership of Pennsylvania',
-        url: 'https://www.fcfpartnership.org/grants-scholarships/scholarships/',
-        serviceAreas: [
-          { type: 'county', name: 'Lycoming' },
-          { type: 'county', name: 'Tioga' },
-          { type: 'school district', name: 'East Lycoming School District' },
-        ],
-        serviceAreaEvidence: [
-          { name: 'East Lycoming School District', url: 'https://www.fcfpartnership.org/scholarship/bud-haynes-scholarship-fund' },
-        ],
-        regionNote: 'Lycoming and Tioga Counties are named; East Lycoming is one award-specific district example.',
-      },
-      { name: 'Central Pennsylvania Community Foundation', url: 'https://centralpagives.org/ways-to-receive/scholarships/', regionNote: 'Regional opportunities; the reviewed listing and award profile do not name an exact school district, so district coverage remains unknown.' },
-      {
-        name: 'Erie Community Foundation',
-        url: 'https://eriecommunityfoundation.org/scholarships/',
-        serviceAreas: [{ type: 'school district', name: 'Erie School District' }],
-        serviceAreaEvidence: [
-          { name: 'Erie School District', url: 'https://eriecommunityfoundation.org/scholarships/' },
-        ],
-        regionNote: 'At least one award names Erie School District; other awards have separate criteria.',
-      },
-      { name: 'Philadelphia Foundation', url: 'https://www.philafound.org/students/apply-for-a-scholarship', serviceAreas: ['Bucks', 'Chester', 'Montgomery', 'Delaware', 'Philadelphia'].map(name => ({ type: 'county' as const, name })), regionNote: 'Bucks, Chester, Montgomery, Delaware, and Philadelphia Counties, subject to award-specific exceptions.' },
-      {
-        name: 'The Pittsburgh Foundation',
-        url: 'https://pittsburghfoundation.org/scholarshipsearch',
-        serviceAreas: [
-          { type: 'school district', name: 'Ellwood City Area School District' },
-          { type: 'school district', name: 'Riverside Beaver County School District' },
-          { type: 'school district', name: 'Baldwin-Whitehall School District' },
-          { type: 'school district', name: 'Keystone Oaks School District' },
-          { type: 'school district', name: 'Brentwood Borough School District' },
-          { type: 'school district', name: 'Ligonier Valley School District' },
-          { type: 'school district', name: 'Woodland Hills School District' },
-          { type: 'school district', name: 'New Kensington-Arnold School District' },
-          { type: 'school district', name: 'Bethlehem Area School District' },
-        ],
-        serviceAreaEvidence: [
-          { name: 'Ellwood City Area School District', url: 'https://pittsburghfoundation.org/scholarship/10421' },
-          { name: 'Riverside Beaver County School District', url: 'https://pittsburghfoundation.org/scholarship/10421' },
-          { name: 'Baldwin-Whitehall School District', url: 'https://pittsburghfoundation.org/scholarship/10953' },
-          { name: 'Keystone Oaks School District', url: 'https://pittsburghfoundation.org/scholarship/10953' },
-          { name: 'Brentwood Borough School District', url: 'https://pittsburghfoundation.org/scholarship/10953' },
-          { name: 'Ligonier Valley School District', url: 'https://pittsburghfoundation.org/scholarship/11044' },
-          { name: 'Woodland Hills School District', url: 'https://pittsburghfoundation.org/scholarship/10544' },
-          { name: 'New Kensington-Arnold School District', url: 'https://pittsburghfoundation.org/scholarship/1598' },
-          { name: 'Bethlehem Area School District', url: 'https://pittsburghfoundation.org/scholarship/11152' },
-        ],
-        regionNote: 'These are award-specific examples only; review each fund for its current requirements.',
-      },
-    ],
+    sources: localFoundationDirectories,
   },
 ];
 const money = (v: string) => {
