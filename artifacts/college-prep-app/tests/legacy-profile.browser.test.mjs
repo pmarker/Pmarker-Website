@@ -19,6 +19,7 @@ const legacyProfile = {
   activities: 'Debate team',
   traits: 'Leadership',
 };
+const incompleteProfile = { id: 'incomplete-student' };
 
 let viteProcess;
 let browserProcess;
@@ -205,7 +206,7 @@ before(async () => {
     await page.send('Page.enable');
     await page.send('Runtime.enable');
     const seedScript = `localStorage.setItem(${JSON.stringify(storageKey)}, ${JSON.stringify(JSON.stringify({
-      children: [legacyProfile],
+      children: [incompleteProfile, legacyProfile],
       awards: [],
       tasks: [],
       materials: [],
@@ -262,6 +263,40 @@ test('a saved profile without location fields works in student and scholarship v
 
   await navigateWithApp('link-nav-scholarships', 'Scholarships');
   await assertScholarshipLocationPrompt();
+});
+
+test('an incomplete saved profile does not hide a valid student and stays safe after reload', async () => {
+  await navigateWithApp('link-nav-children', legacyProfile.name);
+  const cards = await page.evaluate(
+    ' [...document.querySelectorAll(".children-grid .child-card")].map(card => card.innerText)',
+  );
+  assert.equal(cards.length, 2, 'both saved profile records should be handled');
+  assert.ok(cards.some(text => text.includes('Unnamed student')), 'the incomplete record should display a safe fallback name');
+  assert.ok(cards.some(text => text.includes(legacyProfile.name)), 'the valid profile should remain visible');
+
+  const normalizedIncompleteProfile = await waitUntil('the incomplete profile to be normalized in storage', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).children.find(child => child.id === ${JSON.stringify(incompleteProfile.id)})`,
+    );
+    return stored?.name === 'Unnamed student' ? stored : undefined;
+  });
+  assert.equal(normalizedIncompleteProfile.grade, '');
+  assert.equal(normalizedIncompleteProfile.county, '');
+  assert.equal(normalizedIncompleteProfile.schoolDistrict, '');
+
+  await page.send('Page.reload', { ignoreCache: true });
+  await waitUntil('the app shell to render after reloading incomplete profile data', async () => (
+    await page.evaluate('Boolean(document.querySelector(".app-shell"))')
+  ));
+  await navigateWithApp('link-nav-children', 'Unnamed student');
+  await waitForText(legacyProfile.name);
+
+  const reloadedCards = await page.evaluate(
+    ' [...document.querySelectorAll(".children-grid .child-card")].map(card => card.innerText)',
+  );
+  assert.equal(reloadedCards.length, 2, 'both profiles should still render after reload');
+  assert.ok(reloadedCards.some(text => text.includes('Unnamed student')));
+  assert.ok(reloadedCards.some(text => text.includes(legacyProfile.name)));
 });
 
 test('editing a legacy profile preserves its other details after reload', async () => {

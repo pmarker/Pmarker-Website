@@ -195,6 +195,24 @@ const normalizeAward = (award: Partial<Award>): Award => ({
   verification: award.verification === 'confirmed' ? 'confirmed' : 'unverified',
 });
 
+const normalizeChild = (value: unknown): Child | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const child = value as Partial<Child>;
+  const text = (entry: unknown) => typeof entry === 'string' ? entry : '';
+  return normalizeChildLocation({
+    id: text(child.id).trim() || uid(),
+    name: text(child.name).trim() || 'Unnamed student',
+    grade: text(child.grade),
+    gpa: text(child.gpa),
+    state: text(child.state),
+    major: text(child.major),
+    activities: text(child.activities),
+    traits: text(child.traits),
+    county: text(child.county),
+    schoolDistrict: text(child.schoolDistrict),
+  });
+};
+
 const initializeStore = (): Store => {
   let saved: Partial<Store> = {};
   try {
@@ -206,7 +224,9 @@ const initializeStore = (): Store => {
   const base: Store = {
     ...blankStore,
     ...saved,
-    children: Array.isArray(saved.children) ? saved.children.map(normalizeChildLocation) : [],
+    children: Array.isArray(saved.children)
+      ? saved.children.map(normalizeChild).filter((child): child is Child => child !== null)
+      : [],
     awards: Array.isArray(saved.awards) ? saved.awards.map(award => normalizeAward(award)) : [],
     tasks: Array.isArray(saved.tasks) ? saved.tasks : [],
     materials: Array.isArray(saved.materials) ? saved.materials : [],
