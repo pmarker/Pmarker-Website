@@ -607,3 +607,9 @@ textarea{resize:vertical;line-height:1.5}input:focus,textarea:focus,select:focus
     inset: -1px;
   }
 }
+
+.modal.student-modal{background-color:#fffdf8;color:#20352d}
+.student-editor label{color:#42564a;font-size:11px}
+.student-editor input,.student-editor textarea{color:#1d352a;background-color:#fff;border-color:#7e8f82;font-size:12px;caret-color:#1d352a}
+.student-editor input::placeholder,.student-editor textarea::placeholder{color:#64736a;opacity:1}
+.student-editor input:focus,.student-editor textarea:focus{border-color:#2d6048;box-shadow:0 0 0 3px rgba(45,96,72,.16)}

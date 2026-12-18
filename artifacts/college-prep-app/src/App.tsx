@@ -496,7 +496,7 @@ function Digest({ store, matches }: { store: Store; matches:(a:Award,c:Child)=>{
 function ChildEditor({ initial, onClose, onSave }: { initial: Child | null; onClose:()=>void; onSave:(c:Child)=>void }) {
   const [form,setForm]=useState<Child>({...{id:'',name:'',grade:'',gpa:'',state:'',major:'',activities:'',traits:''}, ...initial, county:initial?.county || '', schoolDistrict:initial?.schoolDistrict || ''});
   const update=(key:keyof Child,value:string)=>setForm({...form,[key]:value});
-  return <Modal title={initial?'Edit student profile':'Add a student'} onClose={onClose}><form onSubmit={e=>{e.preventDefault();if(form.name.trim())onSave(form);}} className="form-grid">
+  return <Modal title={initial?'Edit student profile':'Add a student'} onClose={onClose} className="student-modal"><form onSubmit={e=>{e.preventDefault();if(form.name.trim())onSave(form);}} className="form-grid student-editor">
     <label className="span-two">Name or nickname<input autoFocus required value={form.name} onChange={e=>update('name',e.target.value)} placeholder="What should we call them?"/></label>
     <label>Current grade<input value={form.grade} onChange={e=>update('grade',e.target.value)} placeholder="e.g. 11th grade"/></label><label>GPA<input value={form.gpa} onChange={e=>update('gpa',e.target.value)} placeholder="Optional, e.g. 3.6"/></label>
     <label>State<input value={form.state} onChange={e=>update('state',e.target.value)} placeholder="e.g. Oregon"/></label><label>Intended major<input value={form.major} onChange={e=>update('major',e.target.value)} placeholder="e.g. Environmental science"/></label>
@@ -538,9 +538,9 @@ function MaterialEditor({ initial, children, onClose, onSave }: { initial: Mater
     </>}
   </form></Modal>;
 }
-function Modal({title,children,onClose}:{title:string;children:ReactNode;onClose:()=>void}) {
+function Modal({title,children,onClose,className}:{title:string;children:ReactNode;onClose:()=>void;className?:string}) {
   useEffect(()=>{const fn=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn);},[onClose]);
-  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="eyebrow">COLLEGE PREP</span><h2 id="modal-title" className="font-editorial">{title}</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18}/></button></div>{children}</div></div>;
+  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className={`modal ${className || ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="eyebrow">COLLEGE PREP</span><h2 id="modal-title" className="font-editorial">{title}</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18}/></button></div>{children}</div></div>;
 }
 function NotFoundPage() { return <div className="not-found"><div className="empty-art"><GraduationCap size={23}/></div><span className="eyebrow">PAGE NOT FOUND</span><h1 className="font-editorial">That page wandered off.</h1><p>Let's get back to the family workspace.</p><Link href="/" className="button primary">Back to overview <ArrowRight size={14}/></Link></div>; }
 
