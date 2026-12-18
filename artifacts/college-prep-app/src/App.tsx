@@ -23,7 +23,13 @@ const nav = [
   { href: '/children', label: 'Children', icon: Users }, { href: '/materials', label: 'Materials', icon: FileText },
   { href: '/digest', label: 'Weekly digest', icon: CalendarDays }, { href: '/settings', label: 'Settings', icon: Settings },
 ];
-type DirectorySource = { name: string; url: string; serviceAreas?: ServiceArea[]; regionNote?: string };
+type DirectorySource = {
+  name: string;
+  url: string;
+  serviceAreas?: ServiceArea[];
+  serviceAreaEvidence?: { name: string; url: string }[];
+  regionNote?: string;
+};
 const scholarshipDirectories: { title: string; description: string; sources: DirectorySource[] }[] = [
   {
     title: 'National discovery sources',
@@ -50,12 +56,66 @@ const scholarshipDirectories: { title: string; description: string; sources: Dir
     description: 'These directories can surface donor-funded awards tied to a county, school, or service area.',
     sources: [
       { name: 'Lancaster County Community Foundation', url: 'https://www.lancfound.org/grant/general-scholarships', serviceAreas: [{ type: 'county', name: 'Lancaster' }], regionNote: 'Lancaster County' },
-      { name: 'Community Foundation for the Alleghenies', url: 'https://www.cfalleghenies.org/scholarships', regionNote: 'Awards may be based on specific counties or school districts; check the portal for the award-level list.' },
+      {
+        name: 'Community Foundation for the Alleghenies',
+        url: 'https://www.cfalleghenies.org/scholarships',
+        serviceAreas: [
+          { type: 'school district', name: 'United School District' },
+          { type: 'school district', name: 'North Star School District' },
+          { type: 'school district', name: 'Richland School District' },
+          { type: 'school district', name: 'Westmont School District' },
+        ],
+        serviceAreaEvidence: [
+          { name: 'United School District', url: 'https://www.cfalleghenies.org/wp-content/uploads/2026/12/United-High-School-2027.pdf' },
+          { name: 'North Star School District', url: 'https://www.cfalleghenies.org/wp-content/uploads/2026/12/North-Star-High-School-2027.pdf' },
+          { name: 'Richland School District', url: 'https://www.cfalleghenies.org/wp-content/uploads/2026/12/Bishop-McCort-High-School-2027.pdf' },
+          { name: 'Westmont School District', url: 'https://www.cfalleghenies.org/wp-content/uploads/2026/12/Bishop-McCort-High-School-2027.pdf' },
+        ],
+        regionNote: 'Award-specific district examples only; these do not describe every fund or the full service area.',
+      },
       { name: 'Scranton Area Community Foundation', url: 'https://safdn.org/scholarship-application', regionNote: 'Scranton-area donor funds; residence and school requirements vary by fund.' },
-      { name: 'The Foundation for Enhancing Communities', url: 'https://www.tfec.org/scholarships', regionNote: 'South Central Pennsylvania; the reviewed summary does not name specific counties.' },
-      { name: 'First Community Foundation Partnership of Pennsylvania', url: 'https://www.fcfpartnership.org/grants-scholarships/scholarships/', serviceAreas: [{ type: 'county', name: 'Lycoming' }, { type: 'county', name: 'Tioga' }], regionNote: 'Lycoming and Tioga Counties are named; other eligibility may be tied to specific school districts.' },
+      {
+        name: 'The Foundation for Enhancing Communities',
+        url: 'https://www.tfec.org/scholarships',
+        serviceAreas: [
+          { type: 'school district', name: 'Mechanicsburg Area School District' },
+          { type: 'school district', name: 'Steelton-Highspire School District' },
+          { type: 'school district', name: 'Susquehanna Township School District' },
+          { type: 'school district', name: 'Central Dauphin School District' },
+          { type: 'school district', name: 'West Perry School District' },
+        ],
+        serviceAreaEvidence: [
+          { name: 'Mechanicsburg Area School District', url: 'https://www.tfec.org/scholarships-archive/operation-wildcat-scholarship-fund/' },
+          { name: 'Steelton-Highspire School District', url: 'https://www.tfec.org/scholarships/leon-lowengard-scholarship/' },
+          { name: 'Susquehanna Township School District', url: 'https://www.tfec.org/scholarships/leon-lowengard-scholarship/' },
+          { name: 'Central Dauphin School District', url: 'https://www.tfec.org/scholarships-archive/bernice-m-brightbill-fund/' },
+          { name: 'West Perry School District', url: 'https://www.tfec.org/scholarships-archive/baird-and-mary-jane-collins-scholarship-fund/' },
+        ],
+        regionNote: 'Award-specific district examples only; coverage varies across the foundation’s funds.',
+      },
+      {
+        name: 'First Community Foundation Partnership of Pennsylvania',
+        url: 'https://www.fcfpartnership.org/grants-scholarships/scholarships/',
+        serviceAreas: [
+          { type: 'county', name: 'Lycoming' },
+          { type: 'county', name: 'Tioga' },
+          { type: 'school district', name: 'East Lycoming School District' },
+        ],
+        serviceAreaEvidence: [
+          { name: 'East Lycoming School District', url: 'https://www.fcfpartnership.org/scholarship/bud-haynes-scholarship-fund' },
+        ],
+        regionNote: 'Lycoming and Tioga Counties are named; East Lycoming is one award-specific district example.',
+      },
       { name: 'Central Pennsylvania Community Foundation', url: 'https://centralpagives.org/ways-to-receive/scholarships/', regionNote: 'Regional opportunities; the reviewed summary does not name specific counties or districts.' },
-      { name: 'Erie Community Foundation', url: 'https://eriecommunityfoundation.org/scholarships/', regionNote: 'Includes affiliate awards; the reviewed summary does not name specific service counties.' },
+      {
+        name: 'Erie Community Foundation',
+        url: 'https://eriecommunityfoundation.org/scholarships/',
+        serviceAreas: [{ type: 'school district', name: 'Erie School District' }],
+        serviceAreaEvidence: [
+          { name: 'Erie School District', url: 'https://eriecommunityfoundation.org/scholarships/' },
+        ],
+        regionNote: 'At least one award names Erie School District; other awards have separate criteria.',
+      },
       { name: 'Philadelphia Foundation', url: 'https://www.philafound.org/students/apply-for-a-scholarship', serviceAreas: ['Bucks', 'Chester', 'Montgomery', 'Delaware', 'Philadelphia'].map(name => ({ type: 'county' as const, name })), regionNote: 'Bucks, Chester, Montgomery, Delaware, and Philadelphia Counties, subject to award-specific exceptions.' },
       { name: 'The Pittsburgh Foundation', url: 'https://pittsburghfoundation.org/scholarshipsearch', regionNote: 'Award-level directory; review each listing for its service area.' },
     ],
@@ -362,6 +422,7 @@ function App() {
                <a href={source.url} target="_blank" rel="noopener noreferrer" data-testid={`link-directory-${source.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{source.name}<ExternalLink size={13} aria-hidden="true"/></a>
                {areaStatus && <span className={`directory-area-status ${areaStatus}`}>{areaStatus === 'matched' ? 'Area listed' : areaStatus === 'unknown' ? 'No exact area listed' : areaStatus === 'no-location' ? 'Add profile location' : 'Choose a student'}</span>}
                {source.regionNote && <small className="directory-region-note">{source.regionNote}</small>}
+               {source.serviceAreaEvidence?.length ? <small className="directory-region-note">Named district awards: {source.serviceAreaEvidence.map((evidence, index) => <span key={evidence.name}>{index > 0 ? ', ' : ''}<a className="directory-evidence-link" href={evidence.url} target="_blank" rel="noopener noreferrer">{evidence.name}</a></span>)}</small> : null}
              </li>;
            })}</ul>
         </article>)}</div>
