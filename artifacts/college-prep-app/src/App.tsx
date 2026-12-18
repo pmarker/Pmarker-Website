@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import { AlertTriangle, ArrowDownUp, ArrowRight, Bookmark, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, ExternalLink, FileText, Filter, GraduationCap, Heart, Home, Import, Link2, Plus, Search, Settings, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import { RecheckNotice } from './components/recheck-notice';
+import { directoryAreaStatus, normalizeChildLocation, type ServiceArea } from './lib/local-foundation-matching';
 import { importCsvRows, mapCsvHeaders, parseCsv, type CsvImportResult, type ScholarshipAward } from './lib/scholarship-import';
 
 type Child = { id: string; name: string; grade: string; gpa: string; state: string; major: string; activities: string; traits: string; county?: string; schoolDistrict?: string };
@@ -19,7 +20,7 @@ const nav = [
   { href: '/children', label: 'Children', icon: Users }, { href: '/materials', label: 'Materials', icon: FileText },
   { href: '/digest', label: 'Weekly digest', icon: CalendarDays }, { href: '/settings', label: 'Settings', icon: Settings },
 ];
-type DirectorySource = { name: string; url: string; serviceAreas?: { type: 'county' | 'school district'; name: string }[]; regionNote?: string };
+type DirectorySource = { name: string; url: string; serviceAreas?: ServiceArea[]; regionNote?: string };
 const scholarshipDirectories: { title: string; description: string; sources: DirectorySource[] }[] = [
   {
     title: 'National discovery sources',
@@ -64,18 +65,6 @@ const money = (v: string) => {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(amount);
 };
 const normalize = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-const normalizeServiceArea = (area: { type: 'county' | 'school district'; name: string }) =>
-  area.type === 'county' ? normalize(area.name).replace(/county$/, '') : normalize(area.name);
-const directoryAreaStatus = (source: { serviceAreas?: { type: 'county' | 'school district'; name: string }[] }, child?: Child) => {
-  if (!child) return 'no-profile';
-  const areas: { type: 'county' | 'school district'; name: string }[] = [];
-  if (child.county?.trim()) areas.push({ type: 'county', name: child.county });
-  if (child.schoolDistrict?.trim()) areas.push({ type: 'school district', name: child.schoolDistrict });
-  if (!areas.length) return 'no-location';
-  return source.serviceAreas?.some(serviceArea => areas.some(area =>
-    area.type === serviceArea.type && normalizeServiceArea(area) === normalizeServiceArea(serviceArea),
-  )) ? 'matched' : 'unlisted';
-};
 const safeHttpUrl = (value: string) => {
   if (!value.trim()) return '';
   try {
@@ -97,7 +86,14 @@ const dedupeKey = (a: Partial<Award>) => [normalize(a.name || ''), normalize(a.s
 
 function App() {
   const [store, setStore] = useState<Store>(() => {
-    try { return { ...blankStore, ...JSON.parse(localStorage.getItem(STORE_KEY) || '{}') }; } catch { return blankStore; }
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+      return {
+        ...blankStore,
+        ...saved,
+        children: Array.isArray(saved.children) ? saved.children.map(normalizeChildLocation) : [],
+      };
+    } catch { return blankStore; }
   });
   const [loc, setLoc] = useLocation();
   const [toast, setToast] = useState('');
@@ -311,7 +307,7 @@ function App() {
              const areaStatus = group.title === 'Regional community foundations' ? directoryAreaStatus(source, directoryProfile) : '';
              return <li key={source.name}>
                <a href={source.url} target="_blank" rel="noopener noreferrer" data-testid={`link-directory-${source.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{source.name}<ExternalLink size={13} aria-hidden="true"/></a>
-               {areaStatus && <span className={`directory-area-status ${areaStatus}`}>{areaStatus === 'matched' ? 'Area listed' : areaStatus === 'unlisted' ? 'No exact area listed' : areaStatus === 'no-location' ? 'Add profile location' : 'Choose a student'}</span>}
+               {areaStatus && <span className={`directory-area-status ${areaStatus}`}>{areaStatus === 'matched' ? 'Area listed' : areaStatus === 'unknown' ? 'No exact area listed' : areaStatus === 'no-location' ? 'Add profile location' : 'Choose a student'}</span>}
                {source.regionNote && <small className="directory-region-note">{source.regionNote}</small>}
              </li>;
            })}</ul>
