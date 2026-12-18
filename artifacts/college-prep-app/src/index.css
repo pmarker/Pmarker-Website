@@ -187,8 +187,10 @@ textarea{resize:vertical;line-height:1.5}input:focus,textarea:focus,select:focus
 .award-list{display:grid;gap:9px}.award-card{overflow:hidden;transition:border-color .2s,box-shadow .2s}.award-card:hover,.award-card.expanded{border-color:hsl(var(--primary)/.38);box-shadow:0 8px 24px hsl(163 24% 25%/.07)}
 .award-main{display:flex;align-items:center;padding:15px 17px;gap:16px;cursor:pointer}.award-date{min-width:104px;display:flex;align-items:center;gap:7px;color:hsl(var(--muted-foreground));font:10px var(--app-font-mono)}
 .award-info{flex:1;min-width:0}.award-title-line{display:flex;align-items:center;gap:8px}.award-title-line h3{font-size:14px;margin:0;letter-spacing:-.02em}.award-info>p{font-size:10px;color:hsl(var(--muted-foreground));margin:5px 0 8px}.award-info>p span{margin:0 3px}
-.award-tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.award-tags>span:not(.verify-pill){font:9px var(--app-font-mono);background:hsl(var(--muted));color:hsl(var(--muted-foreground));border-radius:99px;padding:4px 7px}
+.award-tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.award-tags>span:not(.verify-pill):not(.recheck-pill){font:9px var(--app-font-mono);background:hsl(var(--muted));color:hsl(var(--muted-foreground));border-radius:99px;padding:4px 7px}
 .verify-pill{display:inline-flex;align-items:center;gap:4px;font:9px var(--app-font-mono);border-radius:99px;padding:4px 7px}.verify-pill.unverified{color:#7b6134;background:#f2ead5}.verify-pill.confirmed{color:#296348;background:#e1eee4}
+.recheck-pill{display:inline-flex;align-items:center;gap:4px;font:9px var(--app-font-mono);border-radius:99px;padding:4px 7px;color:#804336;background:#fbede8}
+.recheck-warning{display:flex;align-items:flex-start;gap:7px;padding:8px 9px;margin:7px 0;border:1px solid #e1b6a8;background:#fbede8;color:#804336;border-radius:7px;font-size:10px;line-height:1.5}
 .scam-pill{display:inline-flex;align-items:center;gap:4px;color:#8c3f31;background:#f5dfd8;padding:4px 7px;border-radius:99px;font:9px var(--app-font-mono);white-space:nowrap}
 .award-chevron{color:hsl(var(--muted-foreground));transition:transform .2s;flex:none}.award-chevron.rotated{transform:rotate(180deg)}
 .award-detail{padding:0 18px 18px;border-top:1px solid hsl(var(--border)/.7)}.detail-tools{display:flex;justify-content:flex-end;gap:7px;padding:12px 0}

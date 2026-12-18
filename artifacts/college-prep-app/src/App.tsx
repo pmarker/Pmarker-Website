@@ -1,13 +1,14 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import { AlertTriangle, ArrowDownUp, ArrowRight, Bookmark, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, ExternalLink, FileText, Filter, GraduationCap, Heart, Home, Import, Link2, Plus, Search, Settings, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+import { RecheckNotice } from './components/recheck-notice';
+import { importCsvRows, mapCsvHeaders, parseCsv, type CsvImportResult, type ScholarshipAward } from './lib/scholarship-import';
 
 type Child = { id: string; name: string; grade: string; gpa: string; state: string; major: string; activities: string; traits: string };
-type Award = { id: string; name: string; sponsor: string; amount: string; deadline: string; states: string; grades: string; gpa: string; major: string; traits: string; eligibility: string; requirements: string; officialUrl: string; sourceUrl: string; verification: 'unverified' | 'confirmed'; scamFlags: string[]; effort: string; created: string };
+type Award = ScholarshipAward;
 type Task = { id: string; awardId: string; childId: string; text: string; done: boolean; materialId?: string };
 type Material = { id: string; childId: string; type: string; title: string; text: string };
 type Store = { children: Child[]; awards: Award[]; tasks: Task[]; materials: Material[] };
-type CsvImportResult = { imported: number; skipped: { rowNumber: number; name: string; reason: string }[] };
 const STORE_KEY = 'college-prep-local-v1';
 const blankStore: Store = { children: [], awards: [], tasks: [], materials: [] };
 const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -80,20 +81,6 @@ const getScamFlags = (a: Partial<Award>) => {
   ].filter(Boolean);
 };
 const dedupeKey = (a: Partial<Award>) => [normalize(a.name || ''), normalize(a.sponsor || ''), normalize(a.officialUrl || '')].join('|');
-const parseCsv = (text: string) => {
-  const rows: string[][] = [];
-  let row: string[] = [], cell = '', quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"' && text[i + 1] === '"' && quoted) { cell += '"'; i++; }
-    else if (c === '"') quoted = !quoted;
-    else if (c === ',' && !quoted) { row.push(cell.trim()); cell = ''; }
-    else if ((c === '\n' || c === '\r') && !quoted) { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell.trim()); if (row.some(Boolean)) rows.push(row); row = []; cell = ''; }
-    else cell += c;
-  }
-  row.push(cell.trim()); if (row.some(Boolean)) rows.push(row);
-  return rows;
-};
 
 function App() {
   const [store, setStore] = useState<Store>(() => {
@@ -219,32 +206,12 @@ function App() {
     const text = await file.text(); const rows = parseCsv(text);
     setCsvImportResult(null);
     setCsvRows(rows);
-    const headers = rows[0] || [];
-    const synonyms: Record<string, string[]> = { name: ['name', 'scholarship', 'award', 'title'], sponsor: ['sponsor', 'provider', 'organization', 'organization name'], amount: ['amount', 'award amount', 'value'], deadline: ['deadline', 'due date', 'closing date'], officialUrl: ['official url', 'url', 'website', 'link'], sourceUrl: ['source url', 'source'], states: ['state', 'states', 'location'], grades: ['grade', 'grades', 'year'], gpa: ['gpa', 'minimum gpa'], major: ['major', 'field of study'], traits: ['traits', 'eligibility traits'], eligibility: ['eligibility', 'description'], requirements: ['requirements', 'application requirements'], effort: ['effort', 'effort hours', 'hours'] };
-    const mapped: Record<string, string> = {};
-    Object.entries(synonyms).forEach(([field, terms]) => { const index = headers.findIndex(h => terms.includes(h.toLowerCase().trim())); if (index >= 0) mapped[field] = String(index); });
-    setColumnMap(mapped);
+    setColumnMap(mapCsvHeaders(rows[0] || []));
   };
   const importCsv = () => {
     if (!csvRows.length) return;
-    const next = [...store.awards]; let imported = 0;
-    const skipped: CsvImportResult['skipped'] = [];
-    csvRows.slice(1).forEach((row, index) => {
-      const a = { ...emptyAward(), id: uid(), created: today() } as Award;
-      Object.entries(columnMap).forEach(([key, idx]) => { if (idx !== '' && row[Number(idx)] !== undefined) (a as unknown as Record<string, string>)[key] = row[Number(idx)]; });
-      if (a.officialUrl) a.officialUrl = safeHttpUrl(a.officialUrl);
-      if (a.sourceUrl) a.sourceUrl = safeHttpUrl(a.sourceUrl);
-      let reason = '';
-      if (!a.name.trim()) reason = 'Missing scholarship name';
-      else if (a.deadline && a.deadline < today()) reason = 'Deadline has passed';
-      else if (next.some(x => dedupeKey(x) === dedupeKey(a))) reason = 'Duplicate of an existing or earlier imported award';
-      if (reason) {
-        skipped.push({ rowNumber: index + 2, name: a.name.trim() || '(no name)', reason });
-        return;
-      }
-      a.scamFlags = getScamFlags(a); next.push(a); imported++;
-    });
-    patch('awards', next); setCsvImportResult({ imported, skipped }); setCsvRows([]); if (fileRef.current) fileRef.current.value = '';
+    const { awards, result } = importCsvRows(csvRows, columnMap, store.awards, { today: today(), createId: uid });
+    patch('awards', awards); setCsvImportResult(result); setCsvRows([]); if (fileRef.current) fileRef.current.value = '';
   };
   const saveMaterial = (m: Material) => {
     patch('materials', m.id ? store.materials.map(x => x.id === m.id ? m : x) : [...store.materials, { ...m, id: uid() }]);
@@ -365,9 +332,9 @@ function AwardCard({ award:a, children, matches, tasks, materials, active, onTog
   const due = a.deadline ? new Date(`${a.deadline}T00:00:00`).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : 'No deadline';
   const childMatches = children.map(c => ({ c, ...matches(a,c) }));
   return <article className={`award-card panel ${active ? 'expanded' : ''}`} data-testid={`card-award-${a.id}`}><div className="award-main" onClick={onToggle} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') onToggle(); }}>
-    <div className="award-date"><CalendarDays size={15}/><span>{due}</span></div><div className="award-info"><div className="award-title-line"><h3>{a.name || 'Untitled award'}</h3>{a.scamFlags.length > 0 && <span className="scam-pill"><AlertTriangle size={12}/> Safety flag</span>}</div><p>{a.sponsor || 'Sponsor not listed'} <span>·</span> {money(a.amount)}</p><div className="award-tags">{a.effort && <span>{a.effort}h effort</span>}{a.major && <span>{a.major}</span>}<span className={`verify-pill ${a.verification}`}>{a.verification === 'confirmed' ? <CheckCircle2 size={12}/> : <CircleHelp size={12}/>} {a.verification === 'confirmed' ? 'Manually confirmed' : 'Unverified'}</span></div></div><ChevronDown className={`award-chevron ${active ? 'rotated' : ''}`} size={18}/></div>
+     <div className="award-date"><CalendarDays size={15}/><span>{due}</span></div><div className="award-info"><div className="award-title-line"><h3>{a.name || 'Untitled award'}</h3>{a.scamFlags.length > 0 && <span className="scam-pill"><AlertTriangle size={12}/> Safety flag</span>}</div><p>{a.sponsor || 'Sponsor not listed'} <span>·</span> {money(a.amount)}</p><div className="award-tags">{a.effort && <span>{a.effort}h effort</span>}{a.major && <span>{a.major}</span>}<RecheckNotice award={a} compact/><span className={`verify-pill ${a.verification}`}>{a.verification === 'confirmed' ? <CheckCircle2 size={12}/> : <CircleHelp size={12}/>} {a.verification === 'confirmed' ? 'Manually confirmed' : 'Unverified'}</span></div></div><ChevronDown className={`award-chevron ${active ? 'rotated' : ''}`} size={18}/></div>
     {active && <div className="award-detail"><div className="detail-tools"><button className="button secondary small" onClick={onEdit}>Edit details</button><button className="button secondary small" onClick={onDelete}><Trash2 size={13}/> Remove</button><button className="button primary small" onClick={onVerify}><ShieldCheck size={13}/> Open sponsor & confirm</button></div>
-       <div className="detail-grid"><div><span className="eyebrow">MATCHING NOTES</span>{childMatches.length ? childMatches.map(({c,status,reasons}) => <div className="match-detail" key={c.id}><div><b>{c.name}</b><span className={`match-status ${status.replace(' ','-')}`}>{status}</span></div><p>{reasons.length ? reasons.join(' · ') : 'No structured conflicts found. Check the full requirements yourself.'}</p></div>) : <p className="detail-muted">Add a child profile to compare eligibility details.</p>}</div><div><span className="eyebrow">ELIGIBILITY & REQUIREMENTS</span><p className="detail-copy">{a.eligibility || 'No free-text eligibility notes added.'}</p><p className="detail-copy">{a.requirements || 'No application requirements added.'}</p>{safeHttpUrl(a.officialUrl) && <a href={safeHttpUrl(a.officialUrl)} target="_blank" rel="noopener noreferrer" className="official-link"><Link2 size={13}/> Sponsor page <ArrowRight size={12}/></a>}{safeHttpUrl(a.sourceUrl) && a.sourceUrl !== a.officialUrl && <a href={safeHttpUrl(a.sourceUrl)} target="_blank" rel="noopener noreferrer" className="official-link"><Link2 size={13}/> Source page</a>}</div></div>
+        <div className="detail-grid"><div><span className="eyebrow">MATCHING NOTES</span>{childMatches.length ? childMatches.map(({c,status,reasons}) => <div className="match-detail" key={c.id}><div><b>{c.name}</b><span className={`match-status ${status.replace(' ','-')}`}>{status}</span></div><p>{reasons.length ? reasons.join(' · ') : 'No structured conflicts found. Check the full requirements yourself.'}</p></div>) : <p className="detail-muted">Add a child profile to compare eligibility details.</p>}</div><div><span className="eyebrow">ELIGIBILITY & REQUIREMENTS</span><RecheckNotice award={a}/><p className="detail-copy">{a.eligibility || 'No free-text eligibility notes added.'}</p><p className="detail-copy">{a.requirements || 'No application requirements added.'}</p>{safeHttpUrl(a.officialUrl) && <a href={safeHttpUrl(a.officialUrl)} target="_blank" rel="noopener noreferrer" className="official-link"><Link2 size={13}/> Sponsor page <ArrowRight size={12}/></a>}{safeHttpUrl(a.sourceUrl) && a.sourceUrl !== a.officialUrl && <a href={safeHttpUrl(a.sourceUrl)} target="_blank" rel="noopener noreferrer" className="official-link"><Link2 size={13}/> Source page</a>}</div></div>
       {a.scamFlags.length > 0 && <div className="scam-warning"><AlertTriangle size={16}/><div><b>Safety language to review</b><p>{a.scamFlags.join(' · ')}. This is a caution flag, not a determination that the award is fraudulent. Verify independently before sharing information or paying anything.</p></div></div>}
       <div className="checklist"><div className="checklist-head"><div><span className="eyebrow">YOUR NEXT STEPS</span><h4>Checklist <span>{tasks.filter(t=>t.done).length}/{tasks.length}</span></h4></div></div><div className="generated-hint"><ClipboardList size={14}/> Suggested from requirements you entered. Review and adjust these yourself.</div>
         {tasks.map(t => <div className={`task-row ${t.done ? 'task-done' : ''}`} key={t.id}><button className={`checkbox ${t.done ? 'checked' : ''}`} aria-label={t.done ? 'Mark incomplete' : 'Mark complete'} onClick={() => toggleTask(t.id)}>{t.done && <Check size={12}/>}</button><span>{t.text}</span><select value={t.materialId || ''} aria-label="Attach reusable material" onChange={e => attachMaterial(t.id,e.target.value)}><option value="">No material</option>{materials.filter(m => m.childId === t.childId).map(m => <option key={m.id} value={m.id}>{m.title}</option>)}</select>{t.materialId && <span className="material-ref"><FileText size={12}/>{materials.find(m=>m.id===t.materialId)?.title}</span>}<button className="icon-button compact" aria-label="Remove checklist item" onClick={() => removeTask(t.id)}><X size={14}/></button></div>)}
