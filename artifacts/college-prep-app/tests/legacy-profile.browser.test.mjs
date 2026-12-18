@@ -19,6 +19,16 @@ const legacyProfile = {
   activities: 'Debate team',
   traits: 'Leadership',
 };
+const otherProfile = {
+  id: 'other-student',
+  name: 'Other Student',
+  grade: 'High school junior',
+  gpa: '3.2',
+  state: 'Ohio',
+  major: 'Engineering',
+  activities: 'Robotics club',
+  traits: 'Community service',
+};
 const incompleteProfile = { id: 'incomplete-student' };
 
 let viteProcess;
@@ -236,7 +246,7 @@ before(async () => {
     await page.send('Page.enable');
     await page.send('Runtime.enable');
     const seedScript = `localStorage.setItem(${JSON.stringify(storageKey)}, ${JSON.stringify(JSON.stringify({
-      children: [incompleteProfile, legacyProfile],
+      children: [incompleteProfile, legacyProfile, otherProfile],
       awards: [],
       tasks: [],
       materials: [],
@@ -300,9 +310,10 @@ test('an incomplete saved profile does not hide a valid student and stays safe a
   const cards = await page.evaluate(
     ' [...document.querySelectorAll(".children-grid .child-card")].map(card => card.innerText)',
   );
-  assert.equal(cards.length, 2, 'both saved profile records should be handled');
+  assert.equal(cards.length, 3, 'all saved profile records should be handled');
   assert.ok(cards.some(text => text.includes('Unnamed student')), 'the incomplete record should display a safe fallback name');
   assert.ok(cards.some(text => text.includes(legacyProfile.name)), 'the valid profile should remain visible');
+  assert.ok(cards.some(text => text.includes(otherProfile.name)), 'the other valid profile should remain visible');
 
   const normalizedIncompleteProfile = await waitUntil('the incomplete profile to be normalized in storage', async () => {
     const stored = await page.evaluate(
@@ -324,12 +335,13 @@ test('an incomplete saved profile does not hide a valid student and stays safe a
   const reloadedCards = await page.evaluate(
     ' [...document.querySelectorAll(".children-grid .child-card")].map(card => card.innerText)',
   );
-  assert.equal(reloadedCards.length, 2, 'both profiles should still render after reload');
+  assert.equal(reloadedCards.length, 3, 'all profiles should still render after reload');
   assert.ok(reloadedCards.some(text => text.includes('Unnamed student')));
   assert.ok(reloadedCards.some(text => text.includes(legacyProfile.name)));
+  assert.ok(reloadedCards.some(text => text.includes(otherProfile.name)));
 });
 
-test('editing a legacy profile preserves its other details after reload', async () => {
+test('editing one student leaves the other profile unchanged before and after reload', async () => {
   await navigateWithApp('link-nav-children', legacyProfile.name);
   await page.evaluate(`document.querySelector('[aria-label="Edit ${legacyProfile.name}"]').click()`);
   await waitForText('Edit student profile');
@@ -384,6 +396,15 @@ test('editing a legacy profile preserves its other details after reload', async 
   assert.equal(savedProfile.county, '');
   assert.equal(savedProfile.schoolDistrict, '');
 
+  const otherProfileBeforeReload = await page.evaluate(
+    `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).children.find(child => child.id === ${JSON.stringify(otherProfile.id)})`,
+  );
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(otherProfile).map(key => [key, otherProfileBeforeReload[key]])),
+    otherProfile,
+    'saving the edited student should not change the other student',
+  );
+
   await page.send('Page.reload', { ignoreCache: true });
   await waitUntil('the edited profile to load after reload', async () => (
     await page.evaluate('Boolean(document.querySelector(".app-shell"))')
@@ -405,6 +426,19 @@ test('editing a legacy profile preserves its other details after reload', async 
   );
   assert.equal(reloadedProfile.county, '');
   assert.equal(reloadedProfile.schoolDistrict, '');
+
+  const otherProfileAfterReload = await page.evaluate(
+    `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).children.find(child => child.id === ${JSON.stringify(otherProfile.id)})`,
+  );
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(otherProfile).map(key => [key, otherProfileAfterReload[key]])),
+    otherProfile,
+    'the other student should remain unchanged after reload',
+  );
+  const reloadedCards = await page.evaluate('document.querySelector(".children-grid")?.innerText || ""');
+  assert.ok(reloadedCards.includes(otherProfile.name));
+  assert.ok(reloadedCards.includes(otherProfile.grade));
+  assert.match(reloadedCards, /3\.2/);
 });
 
 test('editing a student keeps their checklist and saved material attached after reload', async () => {
