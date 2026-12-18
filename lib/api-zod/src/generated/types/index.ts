@@ -6,13 +6,4 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export * from './apiError';
-export * from './findScholarshipItem';
-export * from './findScholarshipRateLimits';
-export * from './findScholarshipSearchResponse';
-export * from './findScholarshipSourceResponse';
 export * from './healthStatus';
-export * from './searchFindScholarshipsLevel';
-export * from './searchFindScholarshipsParams';
-export * from './searchFindScholarshipsSort';
-export * from './searchFindScholarshipsStatus';

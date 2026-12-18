@@ -10,8 +10,6 @@ servers:
 tags:
   - name: health
     description: Health operations
-  - name: scholarships
-    description: Read-only scholarship search
 paths:
   /healthz:
     get:
@@ -26,96 +24,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
-  /scholarships/search:
-    get:
-      operationId: searchFindScholarships
-      tags: [scholarships]
-      summary: Search the source-cited scholarship catalogue
-      parameters:
-        - { name: q, in: query, schema: { type: string, maxLength: 160 } }
-        - { name: country, in: query, schema: { type: string, pattern: "^[A-Za-z]{2}$" } }
-        - { name: level, in: query, schema: { type: string, enum: [BACHELOR, MASTER, PHD, POSTDOC, EXCHANGE] } }
-        - { name: field, in: query, schema: { type: string, maxLength: 120 } }
-        - { name: currency, in: query, schema: { type: string, pattern: "^[A-Za-z]{3}$" } }
-        - { name: organizationId, in: query, schema: { type: string, maxLength: 120 } }
-        - { name: status, in: query, schema: { type: string, enum: [all, open, closed], default: all } }
-        - { name: closingWithinDays, in: query, schema: { type: integer, minimum: 1, maximum: 365 } }
-        - { name: updatedSince, in: query, schema: { type: string, format: date-time } }
-        - { name: sort, in: query, schema: { type: string, enum: [updated, deadline, newest, amount, name, relevance], default: updated } }
-        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
-        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
-      responses:
-        "200":
-          description: Search results and provider quota information
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/FindScholarshipSearchResponse"
-        "400":
-          description: Invalid search filters
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-        "429":
-          description: Provider rate or monthly quota limit reached
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-        "502":
-          description: Scholarship provider request failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-        "503":
-          description: Provider API key is not configured
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-  /scholarships/source/{id}:
-    get:
-      operationId: getFindScholarshipSource
-      tags: [scholarships]
-      summary: Get source quotes and review dates for one scholarship
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string, minLength: 1, maxLength: 180, pattern: "^[A-Za-z0-9._~-]+$" }
-      responses:
-        "200":
-          description: Provider scholarship detail with source evidence
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/FindScholarshipSourceResponse"
-        "400":
-          description: Invalid scholarship identifier
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-        "404":
-          description: Scholarship is no longer published
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-        "502":
-          description: Scholarship provider request failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
-        "503":
-          description: Provider API key is not configured
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
 components:
   schemas:
     HealthStatus:
@@ -125,37 +33,4 @@ components:
           type: string
       required:
         - status
-    ApiError:
-      type: object
-      properties:
-        error: { type: string }
-        retryAfterSeconds: { type: ["integer", "null"] }
-      required: [error, retryAfterSeconds]
-    FindScholarshipItem:
-      type: object
-      additionalProperties: true
-    FindScholarshipRateLimits:
-      type: object
-      properties:
-        perMinuteLimit: { type: ["integer", "null"] }
-        perMinuteRemaining: { type: ["integer", "null"] }
-        monthlyRemaining: { type: ["integer", "null"] }
-      required: [perMinuteLimit, perMinuteRemaining, monthlyRemaining]
-    FindScholarshipSearchResponse:
-      type: object
-      properties:
-        items:
-          type: array
-          items: { $ref: "#/components/schemas/FindScholarshipItem" }
-        page: { type: integer }
-        size: { type: integer }
-        totalItems: { type: integer }
-        totalPages: { type: integer }
-        rateLimits: { $ref: "#/components/schemas/FindScholarshipRateLimits" }
-      required: [items, page, size, totalItems, totalPages, rateLimits]
-    FindScholarshipSourceResponse:
-      type: object
-      properties:
-        item: { $ref: "#/components/schemas/FindScholarshipItem" }
-      required: [item]
 
