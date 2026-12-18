@@ -130,8 +130,38 @@ async function stopProcessTree(child) {
 }
 
 async function navigateWithApp(linkTestId, expectedText) {
+  await waitUntil(`the ${linkTestId} navigation link to be available`, async () => (
+    await page.evaluate(`Boolean(document.querySelector('[data-testid="${linkTestId}"]'))`)
+  ));
   await page.evaluate(`document.querySelector('[data-testid="${linkTestId}"]').click()`);
   await waitForText(expectedText);
+}
+
+async function clickButton(text) {
+  await page.evaluate(`(() => {
+    const button = [...document.querySelectorAll('button')]
+      .find(item => item.innerText.trim() === ${JSON.stringify(text)});
+    if (!button) throw new Error('Could not find button: ' + ${JSON.stringify(text)});
+    button.click();
+  })()`);
+}
+
+async function setLabeledField(labelText, value, selector = 'input, textarea') {
+  await page.evaluate(`(() => {
+    const label = [...document.querySelectorAll('label')]
+      .find(item => item.textContent.trim().startsWith(${JSON.stringify(labelText)}));
+    const field = label?.querySelector(${JSON.stringify(selector)});
+    if (!field) throw new Error('Could not find field: ' + ${JSON.stringify(labelText)});
+    const prototype = field instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : field instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(prototype, 'value').set;
+    setter.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
 }
 
 async function chooseLegacyStudent() {
@@ -375,4 +405,133 @@ test('editing a legacy profile preserves its other details after reload', async 
   );
   assert.equal(reloadedProfile.county, '');
   assert.equal(reloadedProfile.schoolDistrict, '');
+});
+
+test('editing a student keeps their checklist and saved material attached after reload', async () => {
+  const studentName = 'Checklist Test Student';
+  const awardName = 'Checklist Preservation Test Award';
+  const checklistText = 'Prepare a portfolio';
+  const materialTitle = 'Portfolio reference notes';
+
+  await navigateWithApp('link-nav-children', 'Children');
+  await clickButton('Add child');
+  await waitForText('Add a student');
+  await setLabeledField('Name or nickname', studentName);
+  await setLabeledField('Current grade', 'High school senior');
+  await page.evaluate(`document.querySelector('.student-editor button[type="submit"]').click()`);
+
+  const student = await waitUntil('the new student profile to be saved', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).children.find(child => child.name === ${JSON.stringify(studentName)})`,
+    );
+    return stored?.id ? stored : undefined;
+  });
+
+  await navigateWithApp('link-nav-scholarships', 'Scholarships');
+  await clickButton('Add award');
+  await waitForText('Add an award');
+  await setLabeledField('Award name', awardName);
+  await setLabeledField('Application checklist template', checklistText);
+  await page.evaluate(`document.querySelector('form:not(.student-editor) button[type="submit"]').click()`);
+
+  const award = await waitUntil('the award and its generated checklist to be saved', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)}))`,
+    );
+    const savedAward = stored.awards.find(item => item.name === awardName);
+    const task = stored.tasks.find(item => item.awardId === savedAward?.id && item.childId === student.id);
+    return savedAward && task?.text === checklistText ? { award: savedAward, task } : undefined;
+  });
+
+  await navigateWithApp('link-nav-materials', 'Materials');
+  await clickButton('Save material');
+  await waitForText('Save a material');
+  await setLabeledField('Student', student.id, 'select');
+  await setLabeledField('Title', materialTitle);
+  await setLabeledField('Text', "Notes kept for the student's portfolio.");
+  await page.evaluate(`document.querySelector('form:not(.student-editor) button[type="submit"]').click()`);
+
+  const material = await waitUntil('the saved material to be attached to the student', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).materials.find(item => item.title === ${JSON.stringify(materialTitle)})`,
+    );
+    return stored?.childId === student.id ? stored : undefined;
+  });
+
+  await navigateWithApp('link-nav-scholarships', 'Scholarships');
+  await page.evaluate(`document.querySelector('[data-testid="card-award-${award.award.id}"] .award-main').click()`);
+  await waitForText(checklistText);
+  await page.evaluate(`(() => {
+    const row = [...document.querySelectorAll('.task-row')]
+      .find(item => [...item.querySelectorAll('select option')].some(option => option.value === ${JSON.stringify(material.id)}));
+    const select = row?.querySelector('select');
+    if (!select) throw new Error('Could not find the checklist item for the new student');
+    select.value = ${JSON.stringify(material.id)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitUntil('the material to be linked to the checklist item', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).tasks.find(item => item.id === ${JSON.stringify(award.task.id)})`,
+    );
+    return stored?.materialId === material.id ? stored : undefined;
+  });
+
+  await navigateWithApp('link-nav-children', 'Children');
+  await page.evaluate(`document.querySelector('[aria-label="Edit ${studentName}"]').click()`);
+  await waitForText('Edit student profile');
+  await setLabeledField('GPA', '4.0');
+  await page.evaluate(`document.querySelector('.student-editor button[type="submit"]').click()`);
+
+  const editedProfile = await waitUntil('the edited student profile to be saved', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).children.find(child => child.id === ${JSON.stringify(student.id)})`,
+    );
+    return stored?.gpa === '4.0' ? stored : undefined;
+  });
+  assert.equal(editedProfile.id, student.id);
+
+  await page.send('Page.reload', { ignoreCache: true });
+  await waitUntil('the app to reload after the profile edit', async () => (
+    await page.evaluate('Boolean(document.querySelector(".app-shell"))')
+  ));
+  await navigateWithApp('link-nav-scholarships', 'Scholarships');
+  await page.evaluate(`document.querySelector('[data-testid="card-award-${award.award.id}"] .award-main').click()`);
+  await waitForText(checklistText);
+
+  const reloadedChecklistAndMaterial = await page.evaluate(`(() => {
+    const stored = JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)}));
+    const task = stored.tasks.find(item => item.id === ${JSON.stringify(award.task.id)});
+    const row = [...document.querySelectorAll('.task-row')]
+      .find(item => [...item.querySelectorAll('select option')].some(option => option.value === ${JSON.stringify(material.id)}));
+    return {
+      task,
+      attachedMaterialVisible: row?.innerText.includes(${JSON.stringify(materialTitle)}) || false,
+      materialOptionAvailable: [...(row?.querySelectorAll('select option') || [])]
+        .some(option => option.value === ${JSON.stringify(material.id)} && option.textContent === ${JSON.stringify(materialTitle)}),
+    };
+  })()`);
+  assert.equal(reloadedChecklistAndMaterial.task.childId, student.id);
+  assert.equal(reloadedChecklistAndMaterial.task.materialId, material.id);
+  assert.equal(reloadedChecklistAndMaterial.attachedMaterialVisible, true);
+  assert.equal(reloadedChecklistAndMaterial.materialOptionAvailable, true);
+
+  await page.evaluate(`(() => {
+    const row = [...document.querySelectorAll('.task-row')]
+      .find(item => [...item.querySelectorAll('select option')].some(option => option.value === ${JSON.stringify(material.id)}));
+    row.querySelector('button.checkbox').click();
+  })()`);
+  await waitUntil('the checklist item to remain interactive after reload', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).tasks.find(item => item.id === ${JSON.stringify(award.task.id)})`,
+    );
+    return stored?.done === true ? stored : undefined;
+  });
+
+  await navigateWithApp('link-nav-materials', 'Materials');
+  await waitForText(materialTitle);
+  const reloadedMaterial = await page.evaluate(
+    `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).materials.find(item => item.id === ${JSON.stringify(material.id)})`,
+  );
+  assert.equal(reloadedMaterial.childId, student.id);
+  assert.equal(reloadedMaterial.text, "Notes kept for the student's portfolio.");
 });
