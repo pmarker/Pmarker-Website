@@ -1,1 +1,2 @@
 - [Local service-area matching](local-service-area-matching.md) — Match only explicitly named county or district areas; missing matches are unknown, not ineligibility.
+- [Chromium browser tests](chromium-browser-tests.md) — Use process-group cleanup for headless Chromium and its launcher so temporary profiles can be removed reliably.

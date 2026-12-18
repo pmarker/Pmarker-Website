@@ -1,0 +1,261 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { after, before, test } from 'node:test';
+
+const appUrl = 'http://127.0.0.1';
+const storageKey = 'college-prep-local-v1';
+const legacyProfile = {
+  id: 'legacy-student',
+  name: 'Legacy Student',
+  grade: 'High school senior',
+  gpa: '3.8',
+  state: 'Pennsylvania',
+  major: 'Biology',
+  activities: 'Debate team',
+  traits: 'Leadership',
+};
+
+let viteProcess;
+let browserProcess;
+let browserProfileDir;
+let browserPort;
+let appPort;
+let page;
+
+class DevToolsPage {
+  constructor(webSocket) {
+    this.webSocket = webSocket;
+    this.nextId = 0;
+    this.pending = new Map();
+    webSocket.addEventListener('message', event => {
+      const message = JSON.parse(event.data);
+      if (!message.id) return;
+      const request = this.pending.get(message.id);
+      if (!request) return;
+      this.pending.delete(message.id);
+      if (message.error) request.reject(new Error(message.error.message));
+      else request.resolve(message.result);
+    });
+  }
+
+  async send(method, params = {}) {
+    const id = ++this.nextId;
+    const result = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+    this.webSocket.send(JSON.stringify({ id, method, params }));
+    return result;
+  }
+
+  async evaluate(expression) {
+    const result = await this.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (result.exceptionDetails) {
+      throw new Error(result.exceptionDetails.text || 'Browser evaluation failed');
+    }
+    return result.result.value;
+  }
+
+  close() {
+    this.webSocket.close();
+  }
+}
+
+async function findOpenPort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = server.address();
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+async function waitUntil(description, check, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const result = await check();
+      if (result) return result;
+    } catch (error) {
+      lastError = error;
+    }
+    await delay(100);
+  }
+  throw new Error(`Timed out waiting for ${description}${lastError ? `: ${lastError.message}` : ''}`);
+}
+
+async function renderedText() {
+  return page.evaluate('document.body.innerText');
+}
+
+async function waitForText(text) {
+  try {
+    await waitUntil(`the page to show "${text}"`, async () => (await renderedText()).includes(text));
+  } catch (error) {
+    const actual = (await renderedText()).slice(0, 1_500);
+    throw new Error(`${error.message}\nVisible page text:\n${actual}`, { cause: error });
+  }
+}
+
+async function stopProcessTree(child) {
+  if (!child || child.exitCode !== null) return;
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  try {
+    process.kill(-child.pid, 'SIGTERM');
+  } catch {
+    child.kill('SIGTERM');
+  }
+  await Promise.race([exited, delay(1_500)]);
+  if (child.exitCode === null) {
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      child.kill('SIGKILL');
+    }
+  }
+}
+
+async function navigateWithApp(linkTestId, expectedText) {
+  await page.evaluate(`document.querySelector('[data-testid="${linkTestId}"]').click()`);
+  await waitForText(expectedText);
+}
+
+async function chooseLegacyStudent() {
+  await page.evaluate(`(() => {
+    const select = document.querySelector('[aria-label="Choose a student for regional foundation matching"]');
+    select.value = "${legacyProfile.id}";
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+}
+
+async function assertScholarshipLocationPrompt() {
+  await chooseLegacyStudent();
+  await waitForText('Add a county or school district to a student profile');
+  const noLocationStatus = await page.evaluate(
+    'document.querySelectorAll(".directory-area-status.no-location").length',
+  );
+  assert.ok(noLocationStatus > 0, 'regional directories should request a location for the legacy profile');
+}
+
+before(async () => {
+  appPort = await findOpenPort();
+  viteProcess = spawn(process.execPath, [
+    join(process.cwd(), 'node_modules/vite/bin/vite.js'),
+    '--config',
+    'vite.config.ts',
+    '--host',
+    '0.0.0.0',
+  ], {
+    env: { ...process.env, PORT: String(appPort), BASE_PATH: '/' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  });
+
+  let viteOutput = '';
+  viteProcess.stdout.on('data', chunk => { viteOutput += chunk.toString(); });
+  viteProcess.stderr.on('data', chunk => { viteOutput += chunk.toString(); });
+  try {
+    await waitUntil('the Vite server to start', async () => {
+      if (viteProcess.exitCode !== null) throw new Error(`Vite exited early:\n${viteOutput}`);
+      return (await fetch(`${appUrl}:${appPort}/`).catch(() => null))?.ok;
+    });
+
+    browserProfileDir = await mkdtemp(join(tmpdir(), 'college-prep-legacy-profile-'));
+    browserProcess = spawn(process.env.CHROME_BIN || 'chromium', [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${browserProfileDir}`,
+      'about:blank',
+    ], { stdio: 'ignore', detached: true });
+
+    const activePortFile = join(browserProfileDir, 'DevToolsActivePort');
+    const activePort = await waitUntil('Chromium remote debugging to start', async () => {
+      if (browserProcess.exitCode !== null) throw new Error('Chromium exited before opening DevTools');
+      const contents = await readFile(activePortFile, 'utf8').catch(() => '');
+      return contents ? Number(contents.split('\n')[0]) : undefined;
+    });
+    const targets = await waitUntil('Chromium to expose a page target', async () => {
+      const response = await fetch(`http://127.0.0.1:${activePort}/json/list`).catch(() => null);
+      return response?.ok ? response.json() : undefined;
+    });
+    const target = targets.find(item => item.type === 'page');
+    assert.ok(target, 'Chromium should expose a page target');
+    const webSocket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      webSocket.addEventListener('open', resolve, { once: true });
+      webSocket.addEventListener('error', reject, { once: true });
+    });
+    page = new DevToolsPage(webSocket);
+    await page.send('Page.enable');
+    await page.send('Runtime.enable');
+    const seedScript = `localStorage.setItem(${JSON.stringify(storageKey)}, ${JSON.stringify(JSON.stringify({
+      children: [legacyProfile],
+      awards: [],
+      tasks: [],
+      materials: [],
+    }))});`;
+    const { identifier: seedScriptId } = await page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: seedScript,
+    });
+    await page.send('Page.navigate', { url: `${appUrl}:${appPort}/` });
+    await waitUntil('the app shell to render', async () => (
+      await page.evaluate('Boolean(document.querySelector(".app-shell"))')
+    ));
+
+    await navigateWithApp('link-nav-children', 'Legacy Student');
+    await waitForText('SCHOOL DISTRICT');
+    const savedLegacyShapeNormalized = await waitUntil('the profile to be saved with empty location fields', async () => {
+      const stored = await page.evaluate(
+        `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).children[0]`,
+      );
+      return stored.county === '' && stored.schoolDistrict === '' ? stored : undefined;
+    });
+    assert.equal(savedLegacyShapeNormalized.county, '');
+    assert.equal(savedLegacyShapeNormalized.schoolDistrict, '');
+    await navigateWithApp('link-nav-scholarships', 'Scholarships');
+    await assertScholarshipLocationPrompt();
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: seedScriptId });
+  } catch (error) {
+    page?.close();
+    await stopProcessTree(browserProcess);
+    await stopProcessTree(viteProcess);
+    throw new Error(`Browser test setup failed${viteOutput ? `\nVite output:\n${viteOutput}` : ''}`, { cause: error });
+  }
+});
+
+after(async () => {
+  page?.close();
+  await stopProcessTree(browserProcess);
+  await stopProcessTree(viteProcess);
+  if (browserProfileDir) {
+    await rm(browserProfileDir, { recursive: true, force: true }).catch(async () => {
+      await delay(250);
+      await rm(browserProfileDir, { recursive: true, force: true });
+    });
+  }
+});
+
+test('a saved profile without location fields works in student and scholarship views after reload', async () => {
+  await page.send('Page.reload', { ignoreCache: true });
+  await waitUntil('the reloaded app shell to render', async () => (
+    await page.evaluate('Boolean(document.querySelector(".app-shell"))')
+  ));
+
+  await navigateWithApp('link-nav-children', 'Legacy Student');
+  await waitForText('SCHOOL DISTRICT');
+
+  await navigateWithApp('link-nav-scholarships', 'Scholarships');
+  await assertScholarshipLocationPrompt();
+});
