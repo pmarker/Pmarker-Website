@@ -724,3 +724,73 @@ test('an incomplete saved checklist item does not block a valid item or award de
   assert.equal(reloadedChecklist.incompleteTask.text, '');
   assert.equal(reloadedChecklist.incompleteTask.done, false);
 });
+
+test('qualified scholarships can be earmarked per student and filtered as application needed', async () => {
+  const awardName = 'Application Needed Match Test';
+  await navigateWithApp('link-nav-scholarships', 'Scholarships');
+  await clickButton('Add award');
+  await waitForText('Add an award');
+  await setLabeledField('Award name', awardName);
+  await setLabeledField('Eligible states', 'PA');
+  await setLabeledField('Eligible grades', 'High school senior');
+  await setLabeledField('Minimum GPA', '3.5');
+  await setLabeledField('Eligible majors', 'Biology');
+  await setLabeledField('Eligibility traits', 'Leadership');
+  await page.evaluate(`document.querySelector('form:not(.student-editor) button[type="submit"]').click()`);
+
+  const award = await waitUntil('the matching test scholarship to be saved', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).awards.find(item => item.name === ${JSON.stringify(awardName)})`,
+    );
+    return stored?.id ? stored : undefined;
+  });
+
+  await page.evaluate(`document.querySelector('[data-testid="card-award-${award.id}"] .award-main').click()`);
+  await waitForText('Mark application needed');
+  const eligibilityActions = await page.evaluate(`({
+    qualified: Boolean(document.querySelector('[aria-label="Mark ${legacyProfile.name} application needed"]')),
+    mismatched: Boolean(document.querySelector('[aria-label="Mark ${otherProfile.name} application needed"]')),
+  })`);
+  assert.equal(eligibilityActions.qualified, true);
+  assert.equal(eligibilityActions.mismatched, false, 'a non-qualifying profile must not get an application-needed action');
+
+  await page.evaluate(`document.querySelector('[aria-label="Mark ${legacyProfile.name} application needed"]').click()`);
+  const markedAward = await waitUntil('the application-needed marker to be stored for the qualified student', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).awards.find(item => item.id === ${JSON.stringify(award.id)})`,
+    );
+    return stored?.applicationNeededFor?.includes(legacyProfile.id) ? stored : undefined;
+  });
+  assert.deepEqual(markedAward.applicationNeededFor, [legacyProfile.id]);
+
+  await page.evaluate(`(() => {
+    const select = document.querySelector('[aria-label="Filter awards"]');
+    select.value = 'application-needed';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitForText('Application needed · Legacy Student');
+  assert.equal(await page.evaluate(`document.querySelectorAll('[data-testid^="card-award-"]').length`), 1);
+
+  await page.send('Page.reload', { ignoreCache: true });
+  await waitUntil('the app to reload with the application-needed marker', async () => (
+    await page.evaluate('Boolean(document.querySelector(".app-shell"))')
+  ));
+  await navigateWithApp('link-nav-scholarships', 'Scholarships');
+  await page.evaluate(`(() => {
+    const select = document.querySelector('[aria-label="Filter awards"]');
+    select.value = 'application-needed';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitForText('Application needed · Legacy Student');
+  assert.equal(await page.evaluate(`document.querySelectorAll('[data-testid^="card-award-"]').length`), 1, 'the filter should restore the saved application-needed list after reload');
+
+  await page.evaluate(`(() => {
+    const child = document.querySelector('[aria-label="Filter by child"]');
+    child.value = ${JSON.stringify(otherProfile.id)};
+    child.dispatchEvent(new Event('change', { bubbles: true }));
+    const status = document.querySelector('[aria-label="Filter awards"]');
+    status.value = 'all';
+    status.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  assert.equal(await page.evaluate(`Boolean(document.querySelector('[data-testid="card-award-${award.id}"]'))`), false, 'a selected profile that does not qualify should not see the scholarship');
+});
