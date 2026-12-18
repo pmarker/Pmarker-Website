@@ -28,3 +28,17 @@ mtime_ms = 1797569025889
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:e8eb25bc-85ea-4c89-97d5-456deb184e7e/c98365e8-7575-4068-a7fb-480e8f9970b4/b3f60330-18ab-4c58-ba64-71e134647222"
 storage_version_token = "1797569096467173"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "lQfrLsqBOlEQsxRt55H-R"
+uri = "file://research/pennsylvania-awards-import.csv"
+type = "table"
+title = "Pennsylvania scholarship import CSV"
+description = "Eight 2026–27 Pennsylvania award leads formatted for the College Prep App. All records import as unverified; Cumberland County is marked for recheck."
+logical_id = "32dd3097-9cc2-4a1b-8a0f-4e92a4241329"
+content_hash = "sha256:3904fc06abbd84918b1f44634d518408c38a02fb7dba3bfe1665153f490c61f8"
+size = 8951
+mtime_ms = 1797569308035
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:e8eb25bc-85ea-4c89-97d5-456deb184e7e/32dd3097-9cc2-4a1b-8a0f-4e92a4241329/8bfc1cfb-452e-4c44-a0d2-483376868dc1"
+storage_version_token = "1797569377215217"
+content_type = "text/csv"
