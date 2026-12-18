@@ -301,7 +301,7 @@ function App() {
   }), [store.awards, query, filterChild, filterStatus, sort, children]);
 
   const saveChild = (c: Child) => {
-    const updated = c.id ? children.map(x => x.id === c.id ? c : x) : [...children, { ...c, id: uid() }];
+    const updated = c.id ? children.map(x => x.id === c.id ? { ...x, ...c } : x) : [...children, { ...c, id: uid() }];
     patch('children', updated); setChildModal(false); setToast(c.id ? 'Profile updated' : 'Profile added');
   };
   const removeChild = (id: string) => {

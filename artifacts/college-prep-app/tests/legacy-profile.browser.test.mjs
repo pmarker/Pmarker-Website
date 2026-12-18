@@ -57,7 +57,11 @@ class DevToolsPage {
       returnByValue: true,
     });
     if (result.exceptionDetails) {
-      throw new Error(result.exceptionDetails.text || 'Browser evaluation failed');
+      throw new Error(
+        result.exceptionDetails.exception?.description
+          || result.exceptionDetails.text
+          || 'Browser evaluation failed',
+      );
     }
     return result.result.value;
   }
@@ -258,4 +262,82 @@ test('a saved profile without location fields works in student and scholarship v
 
   await navigateWithApp('link-nav-scholarships', 'Scholarships');
   await assertScholarshipLocationPrompt();
+});
+
+test('editing a legacy profile preserves its other details after reload', async () => {
+  await navigateWithApp('link-nav-children', legacyProfile.name);
+  await page.evaluate(`document.querySelector('[aria-label="Edit ${legacyProfile.name}"]').click()`);
+  await waitForText('Edit student profile');
+
+  const initialFormValues = await page.evaluate(`(() => {
+    const fields = [...document.querySelectorAll('.student-editor label')];
+    const findValue = (labelText) => fields
+      .find(label => label.textContent.trim().startsWith(labelText))
+      ?.querySelector('input, textarea')?.value;
+    return {
+      name: findValue('Name or nickname'),
+      grade: findValue('Current grade'),
+      gpa: findValue('GPA'),
+      state: findValue('State'),
+      major: findValue('Intended major'),
+      activities: findValue('Activities'),
+      traits: findValue('Eligibility traits'),
+      county: findValue('County (optional)'),
+      schoolDistrict: findValue('School district (optional)'),
+    };
+  })()`);
+  assert.equal(initialFormValues.name, legacyProfile.name);
+  assert.equal(initialFormValues.grade, legacyProfile.grade);
+  assert.equal(initialFormValues.gpa, legacyProfile.gpa);
+  assert.equal(initialFormValues.state, legacyProfile.state);
+  assert.equal(initialFormValues.major, legacyProfile.major);
+  assert.equal(initialFormValues.activities, legacyProfile.activities);
+  assert.equal(initialFormValues.traits, legacyProfile.traits);
+  assert.equal(initialFormValues.county, '');
+  assert.equal(initialFormValues.schoolDistrict, '');
+
+  await page.evaluate(`(() => {
+    const input = [...document.querySelectorAll('.student-editor label')]
+      .find(label => label.textContent.trim().startsWith('GPA'))
+      .querySelector('input');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, '4.0');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await page.evaluate(`document.querySelector('.student-editor button[type="submit"]').click()`);
+
+  const savedProfile = await waitUntil('the edited profile to be saved', async () => {
+    const stored = await page.evaluate(
+      `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).children.find(child => child.id === ${JSON.stringify(legacyProfile.id)})`,
+    );
+    return stored?.gpa === '4.0' ? stored : undefined;
+  });
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(legacyProfile).map(key => [key, savedProfile[key]])),
+    { ...legacyProfile, gpa: '4.0' },
+  );
+  assert.equal(savedProfile.county, '');
+  assert.equal(savedProfile.schoolDistrict, '');
+
+  await page.send('Page.reload', { ignoreCache: true });
+  await waitUntil('the edited profile to load after reload', async () => (
+    await page.evaluate('Boolean(document.querySelector(".app-shell"))')
+  ));
+  await waitForText(legacyProfile.name);
+  const profileCardText = await page.evaluate('document.querySelector(".children-grid")?.innerText || ""');
+  assert.match(profileCardText, /4\.0/);
+  assert.ok(profileCardText.includes(legacyProfile.grade));
+  assert.ok(profileCardText.includes(legacyProfile.state));
+  assert.ok(profileCardText.includes(legacyProfile.major));
+  assert.ok(profileCardText.includes(legacyProfile.activities));
+  assert.ok(profileCardText.includes(legacyProfile.traits));
+  const reloadedProfile = await page.evaluate(
+    `JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)})).children.find(child => child.id === ${JSON.stringify(legacyProfile.id)})`,
+  );
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(legacyProfile).map(key => [key, reloadedProfile[key]])),
+    { ...legacyProfile, gpa: '4.0' },
+  );
+  assert.equal(reloadedProfile.county, '');
+  assert.equal(reloadedProfile.schoolDistrict, '');
 });
