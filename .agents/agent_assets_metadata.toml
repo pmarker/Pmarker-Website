@@ -56,3 +56,17 @@ mtime_ms = 1797595854316
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:e8eb25bc-85ea-4c89-97d5-456deb184e7e/7e1fcfaf-fb45-4921-80a5-d4edcd9d6c45/3a6db22d-ce00-49c0-b6ab-4d61af95e2a7"
 storage_version_token = "1797595909880924"
 content_type = "text/csv"
+
+[[outputs]]
+id = "E1FyjpQ4JxOzrmnLSMpT8"
+uri = "file://artifacts/college-prep-app/src/data/college-prep-scholarships.csv"
+type = "table"
+title = "Pennsylvania & National Scholarship Catalogue CSV"
+description = "The same 23 source-reviewed 2027 scholarship leads bundled into College Prep App, with eligibility, application requirements, checklists, official links, and source review dates."
+logical_id = "27d3cd00-0815-49c5-a173-4a39e51e8614"
+content_hash = "sha256:e2638312a307c3d3ea5fbf5bd2656f319742cf765dde4dbcdfb3e5b49a133e01"
+size = 29520
+mtime_ms = 1797598982073
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:e8eb25bc-85ea-4c89-97d5-456deb184e7e/27d3cd00-0815-49c5-a173-4a39e51e8614/99960b4f-ff68-440c-a690-00e421db97f8"
+storage_version_token = "1797599265901126"
+content_type = "text/csv"

@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import {
+  createChecklistTasks,
+  matchesAllowedValue,
+  missingProfileTraits,
+  normalizeCountyEligibility,
+  normalizeDistrictEligibility,
+  normalizeGradeEligibility,
+  normalizeStateEligibility,
+} from './eligibility-matching';
+import { importCuratedCatalog } from './curated-catalog';
+import { parseCsv, type ScholarshipAward } from './scholarship-import';
+
+const csvUrl = new URL('../data/college-prep-scholarships.csv', import.meta.url);
+const fixedToday = '2026-12-18';
+
+test('curated catalog imports active PA and national leads with source and application details', async () => {
+  const csv = await readFile(csvUrl, 'utf8');
+  const rows = parseCsv(csv);
+  let nextId = 0;
+  const { awards, addedAwards, result } = importCuratedCatalog(csv, [], {
+    today: fixedToday,
+    createId: () => `catalog-${++nextId}`,
+  });
+
+  assert.ok(rows.length > 2);
+  assert.equal(result.skipped.length, 0, `Unexpected skipped rows: ${JSON.stringify(result.skipped)}`);
+  assert.equal(result.imported, rows.length - 1);
+  assert.equal(addedAwards.length, result.imported);
+  assert.ok(awards.every(award => award.verification === 'unverified'));
+  assert.ok(awards.every(award => award.deadline && award.deadline >= fixedToday));
+  assert.ok(awards.every(award => award.eligibility.trim() && award.requirements.trim()));
+  assert.ok(awards.every(award => award.checklistItems.trim()));
+  assert.ok(awards.every(award => award.officialUrl.startsWith('http')));
+  assert.ok(awards.every(award => award.sourceUrl.startsWith('http')));
+  assert.ok(awards.every(award => award.sourceCheckedOn === fixedToday));
+
+  const matchingFoundation = awards.find(award => award.name === 'Lower Merion Township Scholarship Fund Grant');
+  assert.ok(matchingFoundation);
+  assert.equal(matchingFoundation.counties, 'Montgomery');
+  assert.equal(matchingFoundation.schoolDistricts, 'Lower Merion School District');
+  const davidson = awards.find(award => award.name === 'Davidson Fellows Scholarship (2027)');
+  assert.ok(davidson);
+  assert.deepEqual(davidson.scamFlags, []);
+
+  const existing = { ...awards[0], id: 'already-saved', verification: 'confirmed' as const, checklistItems: '' };
+  const duplicateImport = importCuratedCatalog(csv, [existing], {
+    today: fixedToday,
+    createId: () => `duplicate-${++nextId}`,
+  });
+  assert.equal(duplicateImport.result.imported, awards.length - 1);
+  assert.equal(duplicateImport.addedAwards.length, awards.length - 1);
+  const preserved = duplicateImport.awards.find(award => award.id === 'already-saved');
+  assert.ok(preserved);
+  assert.equal(preserved.verification, 'confirmed');
+  assert.equal(preserved.sourceCheckedOn, fixedToday);
+  assert.ok(preserved.checklistItems);
+});
+
+test('eligibility comparisons normalize Pennsylvania, county, district, and common grade labels', () => {
+  assert.equal(matchesAllowedValue('Pennsylvania', 'PA', normalizeStateEligibility), true);
+  assert.equal(matchesAllowedValue('York County', 'York', normalizeCountyEligibility), true);
+  assert.equal(matchesAllowedValue('Lower Merion SD', 'Lower Merion School District', normalizeDistrictEligibility), true);
+  assert.equal(matchesAllowedValue('12th grade', 'High school senior', normalizeGradeEligibility), true);
+  assert.equal(matchesAllowedValue('College freshman', 'College undergraduate', normalizeGradeEligibility), true);
+  assert.equal(matchesAllowedValue('College junior', 'Current postsecondary student', normalizeGradeEligibility), true);
+  assert.equal(matchesAllowedValue('College junior', 'Undergraduate junior', normalizeGradeEligibility), true);
+  assert.deepEqual(missingProfileTraits('U.S. citizen; leadership; financial need', 'U.S. citizen; leadership'), ['financial need']);
+});
+
+test('application checklists create one set per child and avoid duplicate tasks', () => {
+  const awards = [{ id: 'award-1', checklistItems: 'Request transcript; Draft essay' }];
+  const tasks = createChecklistTasks(awards, ['child-1', 'child-2'], [], (() => {
+    let id = 0;
+    return () => `task-${++id}`;
+  })());
+  assert.equal(tasks.length, 4);
+  assert.equal(new Set(tasks.map(task => `${task.awardId}|${task.childId}|${task.text}`)).size, 4);
+
+  const award: ScholarshipAward = {
+    ...awards[0],
+    name: 'Test award',
+    sponsor: 'Test sponsor',
+    amount: '',
+    deadline: '',
+    states: '',
+    counties: '',
+    schoolDistricts: '',
+    grades: '',
+    gpa: '',
+    major: '',
+    traits: '',
+    eligibility: '',
+    requirements: '',
+    officialUrl: '',
+    sourceUrl: '',
+    sourceCheckedOn: '',
+    verification: 'unverified',
+    scamFlags: [],
+    effort: '',
+    created: fixedToday,
+  };
+  const repeated = createChecklistTasks([award], ['child-1'], tasks, () => 'unused');
+  assert.equal(repeated.length, 0);
+});

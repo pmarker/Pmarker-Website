@@ -63,3 +63,16 @@ test('snippet-only scholarship keeps a clear recheck warning in its visible card
   assert.equal(getRecheckWarning(verifiedAward), '');
   assert.equal(renderToStaticMarkup(createElement(RecheckNotice, { award: verifiedAward })), '');
 });
+
+test('scam phrase detection ignores a clear negation but still flags guaranteed-award promises', () => {
+  const rows = parseCsv('Name,Sponsor,Eligibility\n"Guaranteed Scholarship","Sponsor A","Guaranteed award for every applicant"\n"Davidson tier note","Sponsor B","The top tier is not a guaranteed award"');
+  const { awards } = importCsvRows(rows, mapCsvHeaders(rows[0]), [], {
+    today: fixedToday,
+    createId: (() => {
+      let id = 0;
+      return () => `scam-${++id}`;
+    })(),
+  });
+  assert.ok(awards[0].scamFlags.includes('Promises a guaranteed award'));
+  assert.ok(!awards[1].scamFlags.includes('Promises a guaranteed award'));
+});

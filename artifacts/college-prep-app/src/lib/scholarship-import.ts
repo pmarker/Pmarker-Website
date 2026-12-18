@@ -5,14 +5,18 @@ export type ScholarshipAward = {
   amount: string;
   deadline: string;
   states: string;
+  counties: string;
+  schoolDistricts: string;
   grades: string;
   gpa: string;
   major: string;
   traits: string;
   eligibility: string;
   requirements: string;
+  checklistItems: string;
   officialUrl: string;
   sourceUrl: string;
+  sourceCheckedOn: string;
   verification: 'unverified' | 'confirmed';
   scamFlags: string[];
   effort: string;
@@ -32,13 +36,17 @@ const synonyms: Record<string, string[]> = {
   officialUrl: ['official url', 'url', 'website', 'link'],
   sourceUrl: ['source url', 'source'],
   states: ['state', 'states', 'location'],
+  counties: ['county', 'counties', 'eligible county', 'eligible counties'],
+  schoolDistricts: ['school district', 'school districts', 'eligible school district', 'eligible school districts'],
   grades: ['grade', 'grades', 'year'],
   gpa: ['gpa', 'minimum gpa'],
   major: ['major', 'field of study'],
   traits: ['traits', 'eligibility traits'],
   eligibility: ['eligibility', 'description'],
   requirements: ['requirements', 'application requirements'],
+  checklistItems: ['checklist items', 'application checklist', 'checklist'],
   effort: ['effort', 'effort hours', 'hours'],
+  sourceCheckedOn: ['source checked on', 'source reviewed', 'research checked on'],
 };
 
 const normalize = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -57,10 +65,12 @@ const safeHttpUrl = (value: string) => {
 
 const getScamFlags = (award: Partial<ScholarshipAward>) => {
   const text = `${award.name || ''} ${award.sponsor || ''} ${award.eligibility || ''} ${award.requirements || ''}`.toLowerCase();
+  const promisesGuaranteedAward = /\bguaranteed (?:award|scholarship|money)\b/.test(text)
+    && !/\b(?:not|no|never|isn't|is not)\s+(?:a\s+)?guaranteed (?:award|scholarship|money)\b/.test(text);
   return [
     /application fee|processing fee|pay to apply|fee to apply/.test(text) ? 'Mentions an application or processing fee' : '',
     /bank details|bank account|routing number|account number|banking information|direct deposit/.test(text) ? 'Requests bank details' : '',
-    /guaranteed award|guaranteed scholarship|guaranteed money/.test(text) ? 'Promises a guaranteed award' : '',
+    promisesGuaranteedAward ? 'Promises a guaranteed award' : '',
   ].filter(Boolean);
 };
 
@@ -121,14 +131,18 @@ export const importCsvRows = (
       amount: '',
       deadline: '',
       states: '',
+      counties: '',
+      schoolDistricts: '',
       grades: '',
       gpa: '',
       major: '',
       traits: '',
       eligibility: '',
       requirements: '',
+      checklistItems: '',
       officialUrl: '',
       sourceUrl: '',
+      sourceCheckedOn: '',
       verification: 'unverified',
       scamFlags: [],
       effort: '',
