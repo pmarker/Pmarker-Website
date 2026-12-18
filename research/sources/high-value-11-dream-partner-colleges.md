@@ -1,0 +1,105 @@
+Source: https://www.thedream.us/national-partner-colleges-list/
+Title: National Partner Colleges | TheDream.US
+Fetched: 2026-12-18T12:07:43.491Z
+
+# National Partner Colleges List
+
+To receive the National Scholarship, you must attend a Partner College in your home state or one of our online college options; or attend a private Partner College in your state; or attend a community Partner College in Texas. If you are not sure if you are eligible for in-state tuition, consult the Higher Ed Immigration Portal [Tuition & Aid map](https://www.higheredimmigrationportal.org/undocumented-daca-students/). For additional support, submit an [expert assistance request](https://www.higheredimmigrationportal.org/about/expert-assistance/) stating your interest in applying for TheDream.US National Scholarship. **You must apply to both TheDream.US Scholarship and the Partner College of your choice.**
+
+- Arizona
+  - [Arizona State University](https://www.asu.edu/)
+  - [Grand Canyon University](https://www.gcu.edu/)
+  - [Northern Arizona University](https://nau.edu/)
+  - [Phoenix College](https://www.phoenixcollege.edu/)
+  - [University of Arizona](https://www.arizona.edu/)
+
+- Colorado
+  - [Community College of Denver](https://www.ccd.edu/)
+  - [Metropolitan State University of Denver](https://www.msudenver.edu/)
+  - [University of Colorado Denver](https://www.ucdenver.edu/)
+- Connecticut
+  - [Eastern Connecticut State University](https://www.easternct.edu/)
+  - [Southern Connecticut State University](https://www.southernct.edu/)
+- Delaware
+  - [Delaware State University](https://www.desu.edu/)
+- District of Columbia
+  - [Trinity Washington University (Women’s College)](https://discover.trinitydc.edu/)
+- Florida
+  - [Barry University](https://www.barry.edu/en)
+  - [Lynn Universit](https://www.lynn.edu/) [y](https://www.lynn.edu/)
+  - [St. Thomas University](https://www.stu.edu/)
+- Georgia
+  - [Oglethorpe University](https://oglethorpe.edu/)
+- Illinois
+  - [Arrupe College of Loyola University of Chicago](https://www.luc.edu/arrupe/)
+  - [Dominican University](https://www.dom.edu/)
+  - [Illinois Institute of Technology](https://www.iit.edu/)
+  - [National Louis University](https://nl.edu/)
+  - [North Central College](https://www.northcentralcollege.edu/)
+  - [North Park University](https://www.northpark.edu/)
+  - [Northern Illinois University](https://www.niu.edu/)
+  - [Roosevelt University](https://www.roosevelt.edu/)
+- Maryland
+  - [Morgan State University](https://www.morgan.edu/)
+  - [St. Mary’s College of Maryland](https://www.smcm.edu/)
+- Massachusetts
+  - [Salem State University](https://www.salemstate.edu/)
+  - [University of Massachusetts Boston](https://www.umb.edu/)
+- Nevada
+  - [Nevada State University](https://nsc.edu/)
+  - [University of Nevada – Las Vegas](https://www.unlv.edu/)
+- New Jersey
+  - [Kean University](https://www.kean.edu/)
+  - [Rowan University](https://www.rowan.edu/)
+  - [Rutgers University – New Brunswick](https://www.rutgers.edu/new-brunswick)
+  - [Rutgers University – Newark](https://www.newark.rutgers.edu/)
+- New York
+  - [Baruch College](https://www.baruch.cuny.edu/)
+  - [Borough of Manhattan Community College](https://www.bmcc.cuny.edu/)
+  - [Bronx Community College](http://www.bcc.cuny.edu/)
+  - [Brooklyn College](http://www.brooklyn.cuny.edu/)
+  - [College of Staten Island](https://www.csi.cuny.edu/)
+  - [Farmingdale State College](https://www.farmingdale.edu/)
+  - [Hostos Community College](https://www.hostos.cuny.edu/)
+  - [Hunter College](https://hunter.cuny.edu/)
+  - [John Jay College of Criminal Justice](https://www.jjay.cuny.edu/)
+  - [Kingsborough Community College](https://www.kbcc.cuny.edu/)
+  - [LaGuardia Community College](https://www.laguardia.edu/)
+  - [Lehman College](https://www.lehman.cuny.edu/)
+  - [Medgar Evers College](https://www.mec.cuny.edu/)
+  - [New York City College of Technology](https://www.citytech.cuny.edu/)
+  - [Queens College](https://www.qc.cuny.edu/)
+  - [Queensborough Community College](https://www.qcc.cuny.edu/)
+  - [Stella and Charles Guttman Community College](https://guttman.cuny.edu/)
+  - [SUNY Old Westbury](https://www.oldwestbury.edu/)
+  - [The City College of New York](https://www.ccny.cuny.edu/)
+  - [University at Albany](https://www.albany.edu/)
+  - [York College](https://www.york.cuny.edu/)
+- North Carolina
+  - [Wingate University](https://www.wingate.edu/) (Open to South Carolina Scholars)
+- Online
+  - [ASU Online](https://asuonline.asu.edu/) (Open to FL & TX Scholars only)
+  - [Capella University](https://www.capella.edu/) (Open to Scholars nationwide, EXCEPT Massachusetts)
+  - [Colorado State University Global](https://csuglobal.edu/)
+  - [Lynn University Online](https://online.lynn.edu/)
+  - [Purdue University Global](https://www.purdueglobal.edu/)
+  - [Strayer University](https://www.strayer.edu/) (Open to Scholars nationwide, EXCEPT Massachusetts)
+  - [University of Massachusetts Global](https://www.umassglobal.edu/)
+- Oregon
+  - [Portland State University](https://www.pdx.edu/)
+  - [Western Oregon University](https://wou.edu/)
+- Pennsylvania
+  - [Holy Family University](https://www.holyfamily.edu/)
+- Texas
+  - [Austin Community College](https://www.austincc.edu/) (Open to all Texas applicants)
+  - [Our Lady of the Lake University](https://www.ollusa.edu/index.html)
+  - [San Antonio College](https://www.alamo.edu/sac/) (Open to all Texas applicants)
+  - [South Texas College](https://www.southtexascollege.edu/)  (Open to all Texas applicants)
+  - [University of St. Thomas](https://www.stthom.edu/)
+- Utah
+  - [University of Utah](https://www.utah.edu/)
+  - [Weber State University](https://www.weber.edu/)
+- Virginia
+  - [George Mason University](https://www.gmu.edu/)
+  - [Marymount University](https://marymount.edu/)
+  - [Northern Virginia Community College](https://www.nvcc.edu/)

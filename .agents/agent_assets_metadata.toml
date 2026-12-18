@@ -42,3 +42,17 @@ mtime_ms = 1797569308035
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:e8eb25bc-85ea-4c89-97d5-456deb184e7e/32dd3097-9cc2-4a1b-8a0f-4e92a4241329/8bfc1cfb-452e-4c44-a0d2-483376868dc1"
 storage_version_token = "1797569377215217"
 content_type = "text/csv"
+
+[[outputs]]
+id = "3MbTA-10VWLtw6-bLB8yi"
+uri = "file://research/high-value-scholarships-import.csv"
+type = "table"
+title = "High-Value Scholarship Import CSV"
+description = "Five additional high-value 2027 scholarship leads in the College Prep App's CSV format, with official application and source links."
+logical_id = "7e1fcfaf-fb45-4921-80a5-d4edcd9d6c45"
+content_hash = "sha256:77ee2de735d525abd6df7a3a669f8c378bc320421aaced6c73cc3e9b75e95103"
+size = 5577
+mtime_ms = 1797595854316
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:e8eb25bc-85ea-4c89-97d5-456deb184e7e/7e1fcfaf-fb45-4921-80a5-d4edcd9d6c45/3a6db22d-ce00-49c0-b6ab-4d61af95e2a7"
+storage_version_token = "1797595909880924"
+content_type = "text/csv"
