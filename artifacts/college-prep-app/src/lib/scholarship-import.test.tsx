@@ -42,6 +42,14 @@ test('Pennsylvania CSV imports its mapped deadlines and source links as unverifi
   assert.equal(pheaa.sourceUrl, 'https://www.pheaa.org/funding-opportunities/grow-pa-scholarship-grant-program');
 });
 
+test('application and requirements URL headers map to their link fields', () => {
+  const columnMap = mapCsvHeaders([
+    'Application / Official Page URL',
+    'Eligibility & Requirements Page URL',
+  ]);
+  assert.deepEqual(columnMap, { officialUrl: '0', sourceUrl: '1' });
+});
+
 test('snippet-only scholarship keeps a clear recheck warning in its visible card markup', async () => {
   const rows = parseCsv(await readFile(csvUrl, 'utf8'));
   const { awards } = importCsvRows(rows, mapCsvHeaders(rows[0]), [], {

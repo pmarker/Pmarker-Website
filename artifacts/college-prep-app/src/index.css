@@ -613,3 +613,6 @@ textarea{resize:vertical;line-height:1.5}input:focus,textarea:focus,select:focus
 .student-editor input,.student-editor textarea{color:#1d352a;background-color:#fff;border-color:#7e8f82;font-size:12px;caret-color:#1d352a}
 .student-editor input::placeholder,.student-editor textarea::placeholder{color:#64736a;opacity:1}
 .student-editor input:focus,.student-editor textarea:focus{border-color:#2d6048;box-shadow:0 0 0 3px rgba(45,96,72,.16)}
+.award-resource-links{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.award-resource-links .official-link{margin:0;padding:7px 9px;border:1px solid hsl(var(--border));border-radius:7px;background:hsl(var(--card));font-weight:600}
+.award-resource-links .official-link:hover{background:hsl(var(--muted));text-decoration:none}

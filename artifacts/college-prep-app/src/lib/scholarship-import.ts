@@ -33,8 +33,16 @@ const synonyms: Record<string, string[]> = {
   sponsor: ['sponsor', 'provider', 'organization', 'organization name'],
   amount: ['amount', 'award amount', 'value'],
   deadline: ['deadline', 'due date', 'closing date'],
-  officialUrl: ['official url', 'url', 'website', 'link'],
-  sourceUrl: ['source url', 'source'],
+  officialUrl: [
+    'official url', 'url', 'website', 'link',
+    'application url', 'application link', 'application page',
+    'application / official page url', 'application or official page url',
+  ],
+  sourceUrl: [
+    'source url', 'source',
+    'requirements url', 'requirements link', 'requirements page',
+    'eligibility & requirements page url', 'eligibility and requirements page url',
+  ],
   states: ['state', 'states', 'location'],
   counties: ['county', 'counties', 'eligible county', 'eligible counties'],
   schoolDistricts: ['school district', 'school districts', 'eligible school district', 'eligible school districts'],
