@@ -5,7 +5,12 @@ import {
   type ScholarshipAward,
 } from './scholarship-import';
 
-export const CURATED_CATALOG_VERSION = 'pa-2026-12-18-v1';
+export const CURATED_CATALOG_VERSION = 'pa-2026-12-18-v2';
+
+const correctedApplicationUrls = new Map([
+  ['https://docs.google.com/forms/d/13QCKKuNC09WeU-AgtANTKawWkEfKi8Gjm4Mb1EbNifk/viewform', 'https://foundation649.com/'],
+  ['https://www.bryancameroneducationfoundation.org/component/jsfsubmit/4', 'https://www.bryancameroneducationfoundation.org/applicants'],
+]);
 
 export const importCuratedCatalog = (
   csvText: string,
@@ -29,9 +34,11 @@ export const importCuratedCatalog = (
     'sourceUrl', 'sourceCheckedOn', 'effort',
   ];
   const enrichedExisting = existingAwards.map(existing => {
-    const source = curatedByKey.get(key(existing));
-    if (!source) return existing;
-    const enriched = { ...existing };
+    const applicationUrl = correctedApplicationUrls.get(existing.officialUrl);
+    const migrated = applicationUrl ? { ...existing, officialUrl: applicationUrl } : existing;
+    const source = curatedByKey.get(key(migrated));
+    if (!source) return migrated;
+    const enriched = { ...migrated };
     enrichableFields.forEach(field => {
       if (!enriched[field] && source[field]) (enriched as Record<string, unknown>)[field] = source[field];
     });

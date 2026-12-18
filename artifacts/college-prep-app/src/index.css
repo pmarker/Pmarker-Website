@@ -608,6 +608,7 @@ textarea{resize:vertical;line-height:1.5}input:focus,textarea:focus,select:focus
   }
 }
 
+.modal{background-color:#fffdf8;color:#20352d;isolation:isolate}
 .modal.student-modal{background-color:#fffdf8;color:#20352d}
 .student-editor label{color:#42564a;font-size:11px}
 .student-editor input,.student-editor textarea{color:#1d352a;background-color:#fff;border-color:#7e8f82;font-size:12px;caret-color:#1d352a}

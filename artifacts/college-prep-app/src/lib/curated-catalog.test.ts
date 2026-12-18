@@ -60,6 +60,46 @@ test('curated catalog imports active PA and national leads with source and appli
   assert.ok(preserved.checklistItems);
 });
 
+test('catalog upgrades replace retired form links without duplicating saved awards', async () => {
+  const csv = await readFile(csvUrl, 'utf8');
+  const { awards } = importCuratedCatalog(csv, [], {
+    today: fixedToday,
+    createId: (() => {
+      let id = 0;
+      return () => `catalog-${++id}`;
+    })(),
+  });
+  const foundation649 = awards.find(award => award.name === 'Foundation 649 AAPI Scholarship (2027)');
+  const cameron = awards.find(award => award.name === 'Cameron Impact Scholarship (Class of 2028)');
+  assert.ok(foundation649 && cameron);
+
+  const oldAwards = [
+    {
+      ...foundation649,
+      id: 'saved-foundation-649',
+      officialUrl: 'https://docs.google.com/forms/d/13QCKKuNC09WeU-AgtANTKawWkEfKi8Gjm4Mb1EbNifk/viewform',
+    },
+    {
+      ...cameron,
+      id: 'saved-cameron',
+      officialUrl: 'https://www.bryancameroneducationfoundation.org/component/jsfsubmit/4',
+    },
+  ];
+  const upgraded = importCuratedCatalog(csv, oldAwards, {
+    today: fixedToday,
+    createId: (() => {
+      let id = 0;
+      return () => `upgrade-${++id}`;
+    })(),
+  });
+
+  assert.equal(upgraded.result.imported, awards.length - oldAwards.length);
+  assert.equal(upgraded.awards.filter(award => award.name === foundation649.name).length, 1);
+  assert.equal(upgraded.awards.filter(award => award.name === cameron.name).length, 1);
+  assert.equal(upgraded.awards.find(award => award.id === 'saved-foundation-649')?.officialUrl, 'https://foundation649.com/');
+  assert.equal(upgraded.awards.find(award => award.id === 'saved-cameron')?.officialUrl, 'https://www.bryancameroneducationfoundation.org/applicants');
+});
+
 test('eligibility comparisons normalize Pennsylvania, county, district, and common grade labels', () => {
   assert.equal(matchesAllowedValue('Pennsylvania', 'PA', normalizeStateEligibility), true);
   assert.equal(matchesAllowedValue('York County', 'York', normalizeCountyEligibility), true);
