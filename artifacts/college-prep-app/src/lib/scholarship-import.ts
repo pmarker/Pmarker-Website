@@ -4,12 +4,14 @@ export type ScholarshipAward = {
   sponsor: string;
   amount: string;
   deadline: string;
+  countries: string;
   states: string;
   counties: string;
   schoolDistricts: string;
   grades: string;
   gpa: string;
   major: string;
+  interests: string;
   traits: string;
   eligibility: string;
   requirements: string;
@@ -33,6 +35,7 @@ const synonyms: Record<string, string[]> = {
   sponsor: ['sponsor', 'provider', 'organization', 'organization name'],
   amount: ['amount', 'award amount', 'value'],
   deadline: ['deadline', 'due date', 'closing date'],
+  countries: ['country', 'countries', 'eligible country', 'eligible countries', 'eligible countries of residence', 'country of residence'],
   officialUrl: [
     'official url', 'url', 'website', 'link',
     'application url', 'application link', 'application page',
@@ -49,6 +52,7 @@ const synonyms: Record<string, string[]> = {
   grades: ['grade', 'grades', 'year'],
   gpa: ['gpa', 'minimum gpa'],
   major: ['major', 'field of study'],
+  interests: ['interest', 'interests', 'interest area', 'interest areas', 'field of interest', 'fields of interest', 'subject area', 'subject areas'],
   traits: ['traits', 'eligibility traits'],
   eligibility: ['eligibility', 'description'],
   requirements: ['requirements', 'application requirements'],
@@ -138,12 +142,14 @@ export const importCsvRows = (
       sponsor: '',
       amount: '',
       deadline: '',
+      countries: '',
       states: '',
       counties: '',
       schoolDistricts: '',
       grades: '',
       gpa: '',
       major: '',
+      interests: '',
       traits: '',
       eligibility: '',
       requirements: '',

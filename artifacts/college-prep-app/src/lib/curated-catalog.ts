@@ -29,8 +29,8 @@ export const importCuratedCatalog = (
     [normalize(award.name || ''), normalize(award.sponsor || ''), normalize(award.officialUrl || '')].join('|');
   const curatedByKey = new Map(curated.map(award => [key(award), award]));
   const enrichableFields: (keyof ScholarshipAward)[] = [
-    'amount', 'deadline', 'states', 'counties', 'schoolDistricts', 'grades',
-    'gpa', 'major', 'traits', 'eligibility', 'requirements', 'checklistItems',
+    'amount', 'deadline', 'countries', 'states', 'counties', 'schoolDistricts', 'grades',
+    'gpa', 'major', 'interests', 'traits', 'eligibility', 'requirements', 'checklistItems',
     'sourceUrl', 'sourceCheckedOn', 'effort',
   ];
   const enrichedExisting = existingAwards.map(existing => {

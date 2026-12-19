@@ -1,8 +1,46 @@
 const normalize = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 
-export const normalizeStateEligibility = (value: string) => {
+const stateAliases = new Map(
+  [
+    ['Alabama|AL', 'al'], ['Alaska|AK', 'ak'], ['Arizona|AZ', 'az'], ['Arkansas|AR', 'ar'],
+    ['California|CA', 'ca'], ['Colorado|CO', 'co'], ['Connecticut|CT', 'ct'], ['Delaware|DE', 'de'],
+    ['Florida|FL', 'fl'], ['Georgia|GA', 'ga'], ['Hawaii|HI', 'hi'], ['Idaho|ID', 'id'],
+    ['Illinois|IL', 'il'], ['Indiana|IN', 'in'], ['Iowa|IA', 'ia'], ['Kansas|KS', 'ks'],
+    ['Kentucky|KY', 'ky'], ['Louisiana|LA', 'la'], ['Maine|ME', 'me'], ['Maryland|MD', 'md'],
+    ['Massachusetts|MA', 'ma'], ['Michigan|MI', 'mi'], ['Minnesota|MN', 'mn'], ['Mississippi|MS', 'ms'],
+    ['Missouri|MO', 'mo'], ['Montana|MT', 'mt'], ['Nebraska|NE', 'ne'], ['Nevada|NV', 'nv'],
+    ['New Hampshire|NH', 'nh'], ['New Jersey|NJ', 'nj'], ['New Mexico|NM', 'nm'], ['New York|NY', 'ny'],
+    ['North Carolina|NC', 'nc'], ['North Dakota|ND', 'nd'], ['Ohio|OH', 'oh'], ['Oklahoma|OK', 'ok'],
+    ['Oregon|OR', 'or'], ['Pennsylvania|PA', 'pa'], ['Rhode Island|RI', 'ri'], ['South Carolina|SC', 'sc'],
+    ['South Dakota|SD', 'sd'], ['Tennessee|TN', 'tn'], ['Texas|TX', 'tx'], ['Utah|UT', 'ut'],
+    ['Vermont|VT', 'vt'], ['Virginia|VA', 'va'], ['Washington|WA', 'wa'], ['West Virginia|WV', 'wv'],
+    ['Wisconsin|WI', 'wi'], ['Wyoming|WY', 'wy'], ['District of Columbia|DC', 'dc'],
+    ['Alberta|AB', 'ab'], ['British Columbia|BC', 'bc'], ['Manitoba|MB', 'mb'], ['New Brunswick|NB', 'nb'],
+    ['Newfoundland and Labrador|NL', 'nl'], ['Northwest Territories|NT', 'nt'], ['Nova Scotia|NS', 'ns'],
+    ['Nunavut|NU', 'nu'], ['Ontario|ON', 'on'], ['Prince Edward Island|PE', 'pe'],
+    ['Quebec|QC', 'qc'], ['Saskatchewan|SK', 'sk'], ['Yukon|YT', 'yt'],
+  ].flatMap(([names, code]) => names.split('|').map(name => [normalize(name), code] as const)),
+);
+
+export const normalizeStateEligibility = (value: string) => stateAliases.get(normalize(value)) || normalize(value);
+
+const countryAliases: Record<string, string> = {
+  us: 'unitedstates',
+  usa: 'unitedstates',
+  unitedstatesofamerica: 'unitedstates',
+  ca: 'canada',
+  gb: 'unitedkingdom',
+  uk: 'unitedkingdom',
+  greatbritain: 'unitedkingdom',
+  au: 'australia',
+  nz: 'newzealand',
+  ie: 'ireland',
+  in: 'india',
+};
+
+export const normalizeCountryEligibility = (value: string) => {
   const normalized = normalize(value);
-  return normalized === 'pennsylvania' ? 'pa' : normalized;
+  return countryAliases[normalized] || normalized;
 };
 
 export const normalizeCountyEligibility = (value: string) =>
@@ -47,6 +85,32 @@ export const matchesAllowedValue = (
     if (allowedValue === 'highschool-student' && actualValue.startsWith('highschool-')) return true;
     if (allowedValue === 'highschool-graduate' && (actualValue.startsWith('college-') || actualValue === 'highschool-graduate')) return true;
     return allowedValue && (actualValue === allowedValue || actualValue.includes(allowedValue) || allowedValue.includes(actualValue));
+  });
+};
+
+export const matchesExactAllowedValue = (
+  actual: string,
+  allowed: string,
+  normalizeValue: (value: string) => string = normalize,
+) => {
+  if (!actual.trim() || !allowed.trim()) return false;
+  const actualValue = normalizeValue(actual);
+  return splitCriteria(allowed).some(option => {
+    const allowedValue = normalizeValue(option);
+    return Boolean(allowedValue) && actualValue === allowedValue;
+  });
+};
+
+const splitInterestTerms = (value: string) =>
+  value.split(/[;,\n|]/).map(item => item.trim()).filter(Boolean);
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const findInterestMatches = (profileInterests: string, opportunityFields: string[]) => {
+  const searchableFields = opportunityFields.filter(Boolean);
+  return splitInterestTerms(profileInterests).filter(interest => {
+    const pattern = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(interest)}(?=$|[^a-z0-9])`, 'i');
+    return searchableFields.some(field => pattern.test(field));
   });
 };
 

@@ -3,8 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
   createChecklistTasks,
+  findInterestMatches,
   matchesAllowedValue,
+  matchesExactAllowedValue,
   missingProfileTraits,
+  normalizeCountryEligibility,
   normalizeCountyEligibility,
   normalizeDistrictEligibility,
   normalizeGradeEligibility,
@@ -12,7 +15,7 @@ import {
   shouldShowUpcomingAward,
 } from './eligibility-matching';
 import { importCuratedCatalog } from './curated-catalog';
-import { parseCsv, type ScholarshipAward } from './scholarship-import';
+import { mapCsvHeaders, parseCsv, type ScholarshipAward } from './scholarship-import';
 
 const csvUrl = new URL('../data/college-prep-scholarships.csv', import.meta.url);
 const fixedToday = '2026-12-18';
@@ -109,6 +112,29 @@ test('eligibility comparisons normalize Pennsylvania, county, district, and comm
   assert.equal(matchesAllowedValue('College junior', 'Current postsecondary student', normalizeGradeEligibility), true);
   assert.equal(matchesAllowedValue('College junior', 'Undergraduate junior', normalizeGradeEligibility), true);
   assert.deepEqual(missingProfileTraits('U.S. citizen; leadership; financial need', 'U.S. citizen; leadership'), ['financial need']);
+});
+
+test('country, state, and county eligibility use exact normalized geography', () => {
+  assert.equal(matchesExactAllowedValue('United States', 'USA', normalizeCountryEligibility), true);
+  assert.equal(matchesExactAllowedValue('UK', 'United Kingdom', normalizeCountryEligibility), true);
+  assert.equal(matchesExactAllowedValue('Canada', 'United States', normalizeCountryEligibility), false);
+  assert.equal(matchesExactAllowedValue('California', 'CA', normalizeStateEligibility), true);
+  assert.equal(matchesExactAllowedValue('Ontario', 'ON', normalizeStateEligibility), true);
+  assert.equal(matchesExactAllowedValue('Oregon', 'WA', normalizeStateEligibility), false);
+  assert.equal(matchesExactAllowedValue('York County', 'York', normalizeCountyEligibility), true);
+  assert.equal(matchesExactAllowedValue('New York County', 'York', normalizeCountyEligibility), false);
+});
+
+test('profile interests match scholarship topics as discovery hints', () => {
+  assert.deepEqual(
+    findInterestMatches('robotics, music; environmental science', ['Robotics club', 'an environmental science program', 'music education']),
+    ['robotics', 'music', 'environmental science'],
+  );
+  assert.deepEqual(findInterestMatches('art', ['Participants in this award']), []);
+  assert.deepEqual(mapCsvHeaders(['Eligible Countries of Residence', 'Interest Areas']), {
+    countries: '0',
+    interests: '1',
+  });
 });
 
 test('upcoming deadlines hide awards only when every student is not qualified', () => {
