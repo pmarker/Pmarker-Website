@@ -119,8 +119,10 @@ export const missingProfileTraits = (required: string, profileTraits: string) =>
   return splitCriteria(required).filter(trait => !profile.includes(normalize(trait)));
 };
 
-export const shouldShowUpcomingAward = (matchStatuses: string[]) =>
+export const shouldShowAwardForProfiles = (matchStatuses: string[]) =>
   matchStatuses.length === 0 || matchStatuses.some(status => status !== 'not qualified');
+
+export const shouldShowUpcomingAward = shouldShowAwardForProfiles;
 
 export const parseChecklistItems = (value: string) =>
   value.split(/\n|;|•/).map(item => item.replace(/^\s*[-*]\s*/, '').trim()).filter(Boolean);

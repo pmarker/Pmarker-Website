@@ -12,6 +12,7 @@ import {
   normalizeDistrictEligibility,
   normalizeGradeEligibility,
   normalizeStateEligibility,
+  shouldShowAwardForProfiles,
   shouldShowUpcomingAward,
 } from './eligibility-matching';
 import { importCuratedCatalog } from './curated-catalog';
@@ -143,6 +144,14 @@ test('upcoming deadlines hide awards only when every student is not qualified', 
   assert.equal(shouldShowUpcomingAward(['not qualified', 'not qualified']), false);
   assert.equal(shouldShowUpcomingAward(['not qualified', 'unknown']), true);
   assert.equal(shouldShowUpcomingAward(['not qualified', 'qualified']), true);
+});
+
+test('scholarship list hides awards disqualified for every visible profile', () => {
+  assert.equal(shouldShowAwardForProfiles([]), true);
+  assert.equal(shouldShowAwardForProfiles(['not qualified']), false);
+  assert.equal(shouldShowAwardForProfiles(['not qualified', 'not qualified']), false);
+  assert.equal(shouldShowAwardForProfiles(['not qualified', 'unknown']), true);
+  assert.equal(shouldShowAwardForProfiles(['not qualified', 'qualified']), true);
 });
 
 test('application checklists create one set per child and avoid duplicate tasks', () => {

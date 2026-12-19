@@ -7,7 +7,7 @@ import { localFoundationDirectories } from './lib/local-foundation-directories';
 import { importCsvRows, mapCsvHeaders, parseCsv, type CsvImportResult, type ScholarshipAward } from './lib/scholarship-import';
 import curatedCatalogCsv from './data/college-prep-scholarships.csv?raw';
 import { CURATED_CATALOG_VERSION, importCuratedCatalog } from './lib/curated-catalog';
-import { createChecklistTasks, findInterestMatches, matchesAllowedValue, matchesExactAllowedValue, missingProfileTraits, normalizeCountryEligibility, normalizeCountyEligibility, normalizeDistrictEligibility, normalizeGradeEligibility, normalizeStateEligibility, parseChecklistItems, shouldShowUpcomingAward } from './lib/eligibility-matching';
+import { createChecklistTasks, findInterestMatches, matchesAllowedValue, matchesExactAllowedValue, missingProfileTraits, normalizeCountryEligibility, normalizeCountyEligibility, normalizeDistrictEligibility, normalizeGradeEligibility, normalizeStateEligibility, parseChecklistItems, shouldShowAwardForProfiles, shouldShowUpcomingAward } from './lib/eligibility-matching';
 
 type Child = { id: string; name: string; grade: string; gpa: string; state: string; country: string; major: string; interests: string; activities: string; traits: string; county?: string; schoolDistrict?: string };
 type Award = ScholarshipAward & { applicationNeededFor?: string[] };
@@ -258,7 +258,9 @@ function App() {
   const visibleAwards = useMemo(() => store.awards.filter(a => {
     const q = query.toLowerCase();
     const textMatch = !q || `${a.name} ${a.sponsor} ${a.eligibility} ${a.requirements}`.toLowerCase().includes(q);
-    const childMatch = filterChild === 'all' || (children.find(c => c.id === filterChild) && matches(a, children.find(c => c.id === filterChild)!).status !== 'not qualified');
+    const childMatch = filterChild === 'all'
+      ? shouldShowAwardForProfiles(children.map(child => matches(a, child).status))
+      : (children.find(c => c.id === filterChild) && matches(a, children.find(c => c.id === filterChild)!).status !== 'not qualified');
     const statusMatch = filterStatus === 'all'
       || (filterStatus === 'unverified' ? a.verification === 'unverified'
         : filterStatus === 'flags' ? a.scamFlags.length > 0
@@ -430,6 +432,7 @@ function App() {
         <label className="select-wrap"><ArrowDownUp size={15}/><select value={sort} onChange={e => setSort(e.target.value)} aria-label="Sort awards"><option value="deadline">Deadline soon</option><option value="amount">Largest amount</option><option value="effort">Lowest effort</option></select><ChevronDown size={14}/></label>
         <button className="button subtle" onClick={removeExpired}><Trash2 size={15}/> Remove expired</button>
       </div>
+      <p className="tiny-help eligibility-filter-note">Awards marked “not qualified” for the selected student are hidden. When viewing all students, an award stays visible if at least one profile is qualified or still needs review.</p>
        {visibleAwards.length ? <div className="award-list">{visibleAwards.map(a => <AwardCard key={a.id} award={a} children={children} matches={matches} toggleApplicationNeeded={toggleApplicationNeeded} tasks={store.tasks.filter(t => t.awardId === a.id)} materials={store.materials} active={activeAward === a.id} onToggle={() => setActiveAward(activeAward === a.id ? '' : a.id)} onEdit={() => setAwardModal(a)} onDelete={() => { if (window.confirm(`Remove ${a.name}?`)) { patch('awards', store.awards.filter(x => x.id !== a.id)); patch('tasks', store.tasks.filter(t => t.awardId === a.id)); } }} onVerify={() => confirmPageVisit(a)} generateChecklist={generateChecklist} taskChild={taskChild[a.id] || children[0]?.id || ''} setTaskChild={id => setTaskChild({ ...taskChild, [a.id]: id })} taskText={taskText[a.id] || ''} setTaskText={v => setTaskText({ ...taskText, [a.id]: v })} addTask={() => addTask(a.id)} toggleTask={toggleTask} removeTask={id => patch('tasks', store.tasks.filter(t => t.id !== id))} attachMaterial={attachMaterial}/>)}</div> : <Empty title={store.awards.length ? 'No awards match those filters' : 'Your shelf is ready'} text={store.awards.length ? filterInterest === 'matching' ? 'No saved awards match these interests. Add interest areas to awards or adjust the profile interests.' : 'Try another search or loosen a filter.' : 'Import a CSV, paste a link you found, or add an award by hand. There are no active starter listings yet.'} action={!store.awards.length ? <button className="button primary" onClick={() => setAwardModal(null)}><Plus size={15}/> Add your first award</button> : undefined}/>}
       <section className="directory-section" aria-labelledby="directory-heading">
         <div className="section-title directory-heading"><div><span className="eyebrow">KEEP SEARCHING</span><h2 id="directory-heading" className="font-editorial">Scholarship directories</h2></div></div>
