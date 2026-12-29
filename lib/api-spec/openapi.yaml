@@ -3,13 +3,19 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Authenticated college scholarship workspace and subscription API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: billing
+    description: Subscription and test-access operations
+  - name: workspace
+    description: Private account workspace operations
+  - name: catalog
+    description: Paid starter scholarship catalogue
 paths:
   /healthz:
     get:
@@ -24,7 +30,310 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /billing/status:
+    get:
+      operationId: getBillingStatus
+      tags: [billing]
+      summary: Check the signed-in user's workspace access
+      security:
+        - ClerkSession: []
+      responses:
+        "200":
+          description: Access status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingStatus"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Billing status could not be confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /billing/redeem-code:
+    post:
+      operationId: redeemTestingCode
+      tags: [billing]
+      summary: Redeem a server-configured testing access code
+      security:
+        - ClerkSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TestingCodeInput"
+      responses:
+        "200":
+          description: Testing access granted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TestingCodeResult"
+        "400":
+          description: Invalid or missing code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many attempts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Testing access is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /billing/checkout:
+    post:
+      operationId: createCheckoutSession
+      tags: [billing]
+      summary: Create a $14.99 monthly subscription checkout
+      security:
+        - ClerkSession: []
+      responses:
+        "200":
+          description: Checkout session URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutSession"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Checkout is not configured or unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /billing/portal:
+    post:
+      operationId: createBillingPortalSession
+      tags: [billing]
+      summary: Create a Stripe billing portal session
+      security:
+        - ClerkSession: []
+      responses:
+        "200":
+          description: Billing portal URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingPortalSession"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: No billing customer exists for this account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Billing portal is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /workspace:
+    get:
+      operationId: getWorkspace
+      tags: [workspace]
+      summary: Load the signed-in user's private workspace
+      security:
+        - ClerkSession: []
+      responses:
+        "200":
+          description: Workspace data or an empty first-use state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceResult"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "402":
+          description: Active subscription or testing access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Workspace could not be loaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      operationId: saveWorkspace
+      tags: [workspace]
+      summary: Save the signed-in user's private workspace
+      security:
+        - ClerkSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceInput"
+      responses:
+        "200":
+          description: Workspace saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceSaved"
+        "400":
+          description: Workspace data is invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "402":
+          description: Active subscription or testing access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Workspace could not be saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteWorkspace
+      tags: [workspace]
+      summary: Delete the signed-in user's saved workspace
+      description: Sign-in is required, but an active subscription is not required.
+      security:
+        - ClerkSession: []
+      responses:
+        "200":
+          description: Workspace deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceDeleted"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Workspace could not be deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /catalog/starter:
+    get:
+      operationId: getStarterCatalog
+      tags: [catalog]
+      summary: Load the starter scholarship catalogue
+      description: The catalogue is returned only to signed-in users with current workspace access.
+      security:
+        - ClerkSession: []
+      responses:
+        "200":
+          description: Starter catalogue CSV
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StarterCatalog"
+        "401":
+          description: Sign-in required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "402":
+          description: Active subscription or testing access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Catalogue is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /stripe/webhook:
+    post:
+      operationId: receiveStripeWebhook
+      tags: [billing]
+      summary: Receive Stripe subscription events
+      security:
+        - StripeSignature: []
+      parameters:
+        - name: stripe-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StripeEvent"
+      responses:
+        "200":
+          description: Event received
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StripeWebhookReceived"
+        "400":
+          description: Signature or event was invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
+  securitySchemes:
+    ClerkSession:
+      type: http
+      scheme: bearer
+      bearerFormat: Clerk session token
+    StripeSignature:
+      type: apiKey
+      in: header
+      name: stripe-signature
   schemas:
     HealthStatus:
       type: object
@@ -33,4 +342,203 @@ components:
           type: string
       required:
         - status
+    BillingStatus:
+      type: object
+      additionalProperties: false
+      properties:
+        hasAccess:
+          type: boolean
+        reason:
+          type: string
+          enum: [test_access, subscription, payment_required]
+      required: [hasAccess, reason]
+    TestingCodeInput:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 200
+      required: [code]
+    TestingCodeResult:
+      type: object
+      additionalProperties: false
+      properties:
+        granted:
+          type: boolean
+      required: [granted]
+    CheckoutSession:
+      type: object
+      additionalProperties: false
+      properties:
+        url:
+          type: ["string", "null"]
+          format: uri
+      required: [url]
+    BillingPortalSession:
+      type: object
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+      required: [url]
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+      required: [error]
+    ChildProfile:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, maxLength: 120 }
+        name: { type: string, maxLength: 160 }
+        grade: { type: string, maxLength: 120 }
+        gpa: { type: string, maxLength: 40 }
+        state: { type: string, maxLength: 120 }
+        country: { type: string, maxLength: 120 }
+        major: { type: string, maxLength: 240 }
+        interests: { type: string, maxLength: 4000 }
+        activities: { type: string, maxLength: 12000 }
+        traits: { type: string, maxLength: 4000 }
+        county: { type: string, maxLength: 160 }
+        schoolDistrict: { type: string, maxLength: 200 }
+      required: [id, name, grade, gpa, state, country, major, interests, activities, traits]
+    ScholarshipAward:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, maxLength: 120 }
+        name: { type: string, maxLength: 300 }
+        sponsor: { type: string, maxLength: 300 }
+        amount: { type: string, maxLength: 120 }
+        deadline: { type: string, maxLength: 40 }
+        countries: { type: string, maxLength: 1000 }
+        states: { type: string, maxLength: 1000 }
+        counties: { type: string, maxLength: 2000 }
+        schoolDistricts: { type: string, maxLength: 3000 }
+        grades: { type: string, maxLength: 1000 }
+        gpa: { type: string, maxLength: 40 }
+        major: { type: string, maxLength: 3000 }
+        interests: { type: string, maxLength: 3000 }
+        traits: { type: string, maxLength: 3000 }
+        eligibility: { type: string, maxLength: 12000 }
+        requirements: { type: string, maxLength: 12000 }
+        checklistItems: { type: string, maxLength: 12000 }
+        officialUrl: { type: string, maxLength: 2000 }
+        sourceUrl: { type: string, maxLength: 2000 }
+        sourceCheckedOn: { type: string, maxLength: 40 }
+        verification:
+          type: string
+          enum: [confirmed, unverified]
+        scamFlags:
+          type: array
+          maxItems: 30
+          items: { type: string, maxLength: 300 }
+        applicationNeededFor:
+          type: array
+          maxItems: 50
+          items: { type: string, maxLength: 120 }
+        effort: { type: string, maxLength: 40 }
+        created: { type: string, maxLength: 40 }
+      required: [id, name, sponsor, amount, deadline, countries, states, counties, schoolDistricts, grades, gpa, major, interests, traits, eligibility, requirements, checklistItems, officialUrl, sourceUrl, sourceCheckedOn, verification, scamFlags, effort, created]
+    ChecklistItem:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, maxLength: 120 }
+        awardId: { type: string, maxLength: 120 }
+        childId: { type: string, maxLength: 120 }
+        text: { type: string, maxLength: 3000 }
+        done: { type: boolean }
+        materialId: { type: string, maxLength: 120 }
+      required: [id, awardId, childId, text, done]
+    SavedMaterial:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, maxLength: 120 }
+        childId: { type: string, maxLength: 120 }
+        type: { type: string, maxLength: 120 }
+        title: { type: string, maxLength: 300 }
+        text: { type: string, maxLength: 30000 }
+      required: [id, childId, type, title, text]
+    WorkspaceData:
+      type: object
+      additionalProperties: false
+      properties:
+        children:
+          type: array
+          maxItems: 30
+          items: { $ref: "#/components/schemas/ChildProfile" }
+        awards:
+          type: array
+          maxItems: 3000
+          items: { $ref: "#/components/schemas/ScholarshipAward" }
+        tasks:
+          type: array
+          maxItems: 20000
+          items: { $ref: "#/components/schemas/ChecklistItem" }
+        materials:
+          type: array
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/SavedMaterial" }
+        curatedCatalogVersion:
+          type: string
+          maxLength: 120
+      required: [children, awards, tasks, materials]
+    WorkspaceInput:
+      type: object
+      additionalProperties: false
+      properties:
+        workspace:
+          $ref: "#/components/schemas/WorkspaceData"
+      required: [workspace]
+    WorkspaceResult:
+      type: object
+      additionalProperties: false
+      properties:
+        workspace:
+          oneOf:
+            - $ref: "#/components/schemas/WorkspaceData"
+            - type: "null"
+        updatedAt:
+          type: ["string", "null"]
+          format: date-time
+      required: [workspace, updatedAt]
+    WorkspaceSaved:
+      type: object
+      additionalProperties: false
+      properties:
+        saved:
+          type: boolean
+      required: [saved]
+    WorkspaceDeleted:
+      type: object
+      additionalProperties: false
+      properties:
+        deleted:
+          type: boolean
+      required: [deleted]
+    StarterCatalog:
+      type: object
+      additionalProperties: false
+      properties:
+        csv:
+          type: string
+      required: [csv]
+    StripeEvent:
+      type: object
+      additionalProperties: true
+    StripeWebhookReceived:
+      type: object
+      additionalProperties: false
+      properties:
+        received:
+          type: boolean
+      required: [received]
 

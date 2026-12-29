@@ -1,7 +1,7 @@
 kind = "web"
 previewPath = "/"
 title = "College Prep App"
-description = "A private, browser-local scholarship planning app for families. Track child profiles, import and verify scholarships, understand eligibility matches, organize application materials and checklists, and review a weekly digest without storing Social Security numbers."
+description = "A private, subscription-gated college scholarship planner for families. Create student profiles, compare scholarship eligibility, follow official links, organize checklists and materials, and review an in-app weekly digest. Sign-in and an active $14.99 monthly subscription are required for workspace access; the app has no Social Security number fields and does not submit applications."
 version = "1.0.0"
 id = "artifacts/college-prep-app"
 router = "path"

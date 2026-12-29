@@ -1,11 +1,15 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
+import { ClerkProvider, useAuth, useClerk } from '@clerk/react';
+import { publishableKeyFromHost } from '@clerk/react/internal';
+import { shadcn } from '@clerk/themes';
 import { AlertTriangle, ArrowDownUp, ArrowRight, Bookmark, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, ExternalLink, FileText, Filter, GraduationCap, Heart, Home, Import, Link2, Plus, Search, Settings, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import { RecheckNotice } from './components/recheck-notice';
+import { AccountControls, PublicLanding, SignInScreen, SignUpScreen, SubscriptionGate, type AccessReason } from './components/account-access';
+import { accountApi, fetchStarterCatalog } from './lib/account-api';
 import { directoryAreaStatus, normalizeChildLocation } from './lib/local-foundation-matching';
 import { localFoundationDirectories } from './lib/local-foundation-directories';
 import { importCsvRows, mapCsvHeaders, parseCsv, type CsvImportResult, type ScholarshipAward } from './lib/scholarship-import';
-import curatedCatalogCsv from './data/college-prep-scholarships.csv?raw';
 import { CURATED_CATALOG_VERSION, importCuratedCatalog } from './lib/curated-catalog';
 import { createChecklistTasks, findInterestMatches, matchesAllowedValue, matchesExactAllowedValue, missingProfileTraits, normalizeCountryEligibility, normalizeCountyEligibility, normalizeDistrictEligibility, normalizeGradeEligibility, normalizeStateEligibility, parseChecklistItems, shouldShowAwardForProfiles, shouldShowUpcomingAward } from './lib/eligibility-matching';
 
@@ -154,15 +158,11 @@ const normalizeTask = (value: unknown): Task | null => {
   };
 };
 
-const initializeStore = (): Store => {
-  let saved: Partial<Store> = {};
-  try {
-    saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') as Partial<Store>;
-  } catch {
-    saved = {};
-  }
-
-  const base: Store = {
+const normalizeStore = (value: unknown): Store => {
+  const saved = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Partial<Store>
+    : {};
+  return {
     ...blankStore,
     ...saved,
     children: Array.isArray(saved.children)
@@ -172,11 +172,34 @@ const initializeStore = (): Store => {
     tasks: Array.isArray(saved.tasks)
       ? saved.tasks.map(normalizeTask).filter((task): task is Task => task !== null)
       : [],
-    materials: Array.isArray(saved.materials) ? saved.materials : [],
+    materials: Array.isArray(saved.materials)
+      ? saved.materials.filter((item): item is Material =>
+          Boolean(item) && typeof item === 'object'
+          && typeof (item as Material).id === 'string'
+          && typeof (item as Material).childId === 'string'
+          && typeof (item as Material).title === 'string'
+          && typeof (item as Material).text === 'string')
+      : [],
   };
+};
+
+const readLegacyStore = (): Store | null => {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return null;
+    const saved = normalizeStore(JSON.parse(raw));
+    return saved.children.length || saved.awards.length || saved.tasks.length || saved.materials.length
+      ? saved
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+const withCurrentCatalog = (base: Store, csv: string): Store => {
   if (base.curatedCatalogVersion === CURATED_CATALOG_VERSION) return base;
 
-  const imported = importCuratedCatalog(curatedCatalogCsv, base.awards, { today: today(), createId: uid });
+  const imported = importCuratedCatalog(csv, base.awards, { today: today(), createId: uid });
   return {
     ...base,
     awards: imported.awards,
@@ -184,8 +207,18 @@ const initializeStore = (): Store => {
   };
 };
 
-function App() {
-  const [store, setStore] = useState<Store>(initializeStore);
+const createStarterStore = (csv: string): Store =>
+  withCurrentCatalog({ ...blankStore }, csv);
+
+function WorkspaceApp({ accessReason }: { accessReason: AccessReason }) {
+  const { signOut } = useClerk();
+  const [store, setStore] = useState<Store>(blankStore);
+  const [workspaceLoading, setWorkspaceLoading] = useState(true);
+  const [workspaceError, setWorkspaceError] = useState('');
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [legacyStore, setLegacyStore] = useState<Store | null>(null);
+  const [legacyCopyAvailable, setLegacyCopyAvailable] = useState(false);
+  const [saveState, setSaveState] = useState<'saving' | 'saved' | 'error'>('saved');
   const [loc, setLoc] = useLocation();
   const [toast, setToast] = useState('');
   const [childModal, setChildModal] = useState<Child | null | false>(false);
@@ -205,8 +238,78 @@ function App() {
   const [taskText, setTaskText] = useState<Record<string, string>>({});
   const [childPage, setChildPage] = useState('all');
   const fileRef = useRef<HTMLInputElement>(null);
+  const storeRef = useRef(store);
+  const savingRef = useRef(false);
+  const queuedSaveRef = useRef(false);
+  storeRef.current = store;
 
-  useEffect(() => { localStorage.setItem(STORE_KEY, JSON.stringify(store)); }, [store]);
+  useEffect(() => {
+    let cancelled = false;
+    const loadWorkspace = async () => {
+      setWorkspaceLoading(true);
+      setWorkspaceError('');
+      try {
+        const [{ workspace }, catalog] = await Promise.all([
+          accountApi<{ workspace: unknown | null }>('/workspace'),
+          fetchStarterCatalog(),
+        ]);
+        const oldBrowserCopy = readLegacyStore();
+        if (cancelled) return;
+        setLegacyCopyAvailable(Boolean(oldBrowserCopy));
+
+        if (workspace) {
+          setStore(withCurrentCatalog(normalizeStore(workspace), catalog));
+          setWorkspaceReady(true);
+        } else if (oldBrowserCopy) {
+          setLegacyStore(withCurrentCatalog(oldBrowserCopy, catalog));
+          setStore(createStarterStore(catalog));
+          setWorkspaceReady(false);
+        } else {
+          setStore(createStarterStore(catalog));
+          setWorkspaceReady(true);
+        }
+      } catch {
+        if (!cancelled) setWorkspaceError('Your account workspace could not be loaded. Check your connection and try again.');
+      } finally {
+        if (!cancelled) setWorkspaceLoading(false);
+      }
+    };
+    void loadWorkspace();
+    return () => { cancelled = true; };
+  }, []);
+
+  const saveWorkspaceRef = useRef<() => Promise<void>>(async () => undefined);
+  saveWorkspaceRef.current = async () => {
+    if (savingRef.current) {
+      queuedSaveRef.current = true;
+      return;
+    }
+    savingRef.current = true;
+    try {
+      do {
+        queuedSaveRef.current = false;
+        const snapshot = storeRef.current;
+        await accountApi('/workspace', {
+          method: 'PUT',
+          body: JSON.stringify({ workspace: snapshot }),
+        });
+        setSaveState('saved');
+        if (JSON.stringify(storeRef.current) !== JSON.stringify(snapshot)) queuedSaveRef.current = true;
+      } while (queuedSaveRef.current);
+    } catch {
+      setSaveState('error');
+    } finally {
+      savingRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (!workspaceReady || workspaceLoading || workspaceError) return;
+    setSaveState('saving');
+    const timer = window.setTimeout(() => { void saveWorkspaceRef.current(); }, 600);
+    return () => window.clearTimeout(timer);
+  }, [store, workspaceReady, workspaceLoading, workspaceError]);
+
   useEffect(() => { if (!toast) return undefined; const t = window.setTimeout(() => setToast(''), 3200); return () => clearTimeout(t); }, [toast]);
   const patch = <K extends keyof Store>(key: K, value: Store[K]) => setStore(s => ({ ...s, [key]: value }));
   const children = store.children;
@@ -284,7 +387,7 @@ function App() {
     patch('children', children.filter(c => c.id !== id));
     patch('awards', store.awards.map(award => ({ ...award, applicationNeededFor: (award.applicationNeededFor || []).filter(childId => childId !== id) })));
     patch('tasks', store.tasks.filter(t => t.childId !== id)); patch('materials', store.materials.filter(m => m.childId !== id));
-    setToast('Profile and related local records removed');
+    setToast('Profile and related account records removed');
   };
   const saveAward = (a: Award) => {
     if (a.deadline && a.deadline < today()) { setToast('This award deadline has passed, so it was not saved'); return; }
@@ -374,9 +477,36 @@ function App() {
   };
   const attachMaterial = (taskId: string, materialId: string) => patch('tasks', store.tasks.map(t => t.id === taskId ? { ...t, materialId: materialId || undefined } : t));
   const exportData = () => {
-    const blob = new Blob([JSON.stringify(store, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'college-prep-local-backup.json'; a.click(); URL.revokeObjectURL(url);
+    const blob = new Blob([JSON.stringify(store, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'college-prep-account-backup.json'; a.click(); URL.revokeObjectURL(url);
   };
-  const clearData = () => { if (!window.confirm('Permanently clear every profile, award, checklist and material saved in this browser? This cannot be undone.')) return; setStore({ ...blankStore, curatedCatalogVersion: CURATED_CATALOG_VERSION }); localStorage.removeItem(STORE_KEY); setToast('All local data cleared'); };
+  const clearData = async () => {
+    if (!window.confirm('Permanently clear every profile, award, checklist and material in your account? This cannot be undone. An old browser copy, if present, is separate.')) return;
+    try {
+      await accountApi('/workspace', { method: 'DELETE' });
+      setStore({ ...blankStore, curatedCatalogVersion: CURATED_CATALOG_VERSION });
+      setToast('Account workspace cleared');
+    } catch {
+      setToast('Could not clear account data. Try again.');
+    }
+  };
+  const clearLegacyCopy = () => {
+    if (!window.confirm('Remove the old College Prep data saved in this browser? This does not change the account copy.')) return;
+    localStorage.removeItem(STORE_KEY);
+    setLegacyCopyAvailable(false);
+    setToast('Old browser copy removed');
+  };
+  const importLegacyCopy = () => {
+    if (!legacyStore) return;
+    setStore(legacyStore);
+    setLegacyStore(null);
+    setWorkspaceReady(true);
+    setToast('Browser data copied to this account');
+  };
+  const startFresh = () => {
+    setLegacyStore(null);
+    setWorkspaceReady(true);
+    setToast('Started a new account workspace');
+  };
   const confirmPageVisit = (a: Award) => {
     const officialUrl = safeHttpUrl(a.officialUrl);
     if (!officialUrl) { setToast('Add a valid HTTP or HTTPS sponsor URL before confirming'); return; }
@@ -387,27 +517,43 @@ function App() {
     }
   };
   const activeNav = nav.find(n => n.href === loc)?.label || 'Overview';
+  if (workspaceLoading) {
+    return <div className="workspace-state"><div className="auth-loading"><GraduationCap size={24}/><p>Loading your private workspace…</p></div></div>;
+  }
+  if (workspaceError) {
+    return <div className="workspace-state"><section className="workspace-state-card"><span className="eyebrow">ACCOUNT WORKSPACE</span><h1 className="font-editorial">We couldn't load your data.</h1><p>{workspaceError}</p><button className="button primary" onClick={() => window.location.reload()}>Try again</button><button className="button subtle" onClick={() => window.location.reload()}>Sign in again</button></section></div>;
+  }
+  if (!workspaceReady && legacyStore) {
+    return <LegacyImportScreen
+      childCount={legacyStore.children.length}
+      awardCount={legacyStore.awards.length}
+      materialCount={legacyStore.materials.length}
+      onImport={importLegacyCopy}
+      onStartFresh={startFresh}
+      onSignOut={() => signOut({ redirectUrl: import.meta.env.BASE_URL.replace(/\/$/, '') || '/' })}
+    />;
+  }
   const shell = (content: ReactNode) => <div className="app-shell">
     <aside className="sidebar">
       <Link href="/" className="brand"><span className="brand-mark"><GraduationCap size={20}/></span><span><strong>College Prep</strong><small>FAMILY WORKSPACE</small></span></Link>
       <div className="side-caption">YOUR SPACE</div>
       <nav aria-label="Main navigation">{nav.map(n => { const Icon = n.icon; return <Link key={n.href} href={n.href} className={`nav-link ${loc === n.href ? 'is-active' : ''}`} data-testid={`link-nav-${n.label.toLowerCase().replace(/\s/g, '-')}`}><Icon size={17}/><span>{n.label}</span>{n.href === '/digest' && taskCount > 0 && <i>{taskCount}</i>}</Link>; })}</nav>
-      <div className="sidebar-bottom"><div className="local-note"><ShieldCheck size={16}/><p><b>Private by design</b><br/>Your family's notes stay on this browser.</p></div><span className="side-foot">A little more organized, together.</span></div>
+      <div className="sidebar-bottom"><div className="local-note"><ShieldCheck size={16}/><p><b>Private by design</b><br/>Only this signed-in family account can access the workspace.</p></div><span className="side-foot">A little more organized, together.</span></div>
     </aside>
-    <main className="main-area"><header className="topbar"><div className="mobile-brand"><GraduationCap size={20}/> College Prep</div><div className="crumb">FAMILY WORKSPACE <span>/</span> {activeNav.toUpperCase()}</div><Link className="top-action" href="/settings"><ShieldCheck size={15}/> Local-only data</Link></header><div className="page-wrap">{content}</div></main>
+    <main className="main-area"><header className="topbar"><div className="mobile-brand"><GraduationCap size={20}/> College Prep</div><div className="crumb">FAMILY WORKSPACE <span>/</span> {activeNav.toUpperCase()}</div><div className="topbar-actions"><span className={`save-indicator ${saveState}`} aria-live="polite">{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : 'Saved'}</span><Link className="top-action" href="/settings"><ShieldCheck size={15}/> Account & privacy</Link><AccountControls reason={accessReason}/></div></header><div className="page-wrap">{content}</div></main>
     {toast && <div className="toast" role="status"><CheckCircle2 size={17}/>{toast}</div>}
     {childModal !== false && <ChildEditor initial={childModal} onClose={() => setChildModal(false)} onSave={saveChild}/>}
     {awardModal !== false && <AwardEditor initial={awardModal} onClose={() => setAwardModal(false)} onSave={saveAward}/>}
     {materialModal !== false && <MaterialEditor initial={materialModal} children={children} onClose={() => setMaterialModal(false)} onSave={saveMaterial}/>}
   </div>;
 
-  return <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}><Switch>
+  return <Switch>
     <Route path="/">{shell(<Overview store={store} matches={matches} setAwardModal={setAwardModal} setChildModal={setChildModal} setLoc={setLoc}/>)}</Route>
     <Route path="/scholarships">{shell(<section className="fade-up">
        <PageHeading eyebrow="THE OPPORTUNITY SHELF" title="Scholarships" desc="Bring the possibilities you find into one thoughtful place. Import a list, save links, or add an award by hand." action={<button className="button primary" onClick={() => setAwardModal(null)}><Plus size={16}/> Add award</button>}/>
-       <div className="catalog-note"><ShieldCheck size={16}/><p><b>Starter scholarship list loaded.</b> {store.awards.filter(a => a.sourceCheckedOn).length} listings have sponsor pages reviewed as of Dec. 18, 2026. Awards and deadlines can change; open the sponsor page before applying. Your child profiles and saved materials remain in this browser.</p></div>
+        <div className="catalog-note"><ShieldCheck size={16}/><p><b>Starter scholarship list loaded.</b> {store.awards.filter(a => a.sourceCheckedOn).length} listings have sponsor pages reviewed as of Dec. 18, 2026. Awards and deadlines can change; open the sponsor page before applying. Your profiles and saved materials stay in this account.</p></div>
        <div className="import-grid">
-        <div className="panel import-panel"><div className="panel-head"><span className="icon-square"><Import size={17}/></span><div><h3>Import a list</h3><p>CSV files stay on this device.</p></div></div>
+         <div className="panel import-panel"><div className="panel-head"><span className="icon-square"><Import size={17}/></span><div><h3>Import a list</h3><p>CSV records are saved to this account.</p></div></div>
           <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={e => readCsvFile(e.target.files?.[0])} className="file-input" aria-label="Choose CSV file" data-testid="input-csv"/>
           {!csvRows.length ? <button className="button secondary full" onClick={() => fileRef.current?.click()}><Import size={15}/> Choose CSV file</button> : <div className="csv-map">
             <p className="tiny-help">{csvRows.length - 1} rows found. Match your column headings below.</p>
@@ -460,20 +606,20 @@ function App() {
       <p className="stop-note"><ShieldCheck size={16}/> Stop before submitting: this workspace helps organize, not apply. Review every requirement and complete any application yourself on the sponsor's site.</p>
     </section>)}</Route>
     <Route path="/children">{shell(<section className="fade-up"><PageHeading eyebrow="THE PEOPLE BEHIND THE PLAN" title="Children" desc="Keep each student's details together to make eligibility checks more useful." action={<button className="button primary" onClick={() => setChildModal(null)}><Plus size={16}/> Add child</button>}/>
-      {!children.length ? <Empty title="Start with a student profile" text="Add a nickname and the details you want to use for matching. Only enter information you're comfortable keeping in this browser." action={<button className="button primary" onClick={() => setChildModal(null)}><Plus size={15}/> Add a child</button>}/> :
+      {!children.length ? <Empty title="Start with a student profile" text="Add a nickname and the details you want to use for matching. Only enter information you're comfortable saving in this account." action={<button className="button primary" onClick={() => setChildModal(null)}><Plus size={15}/> Add a child</button>}/> :
         <div className="children-grid">{children.map((c, i) => <article className="child-card panel" key={c.id}><div className="child-top"><div className={`avatar avatar-${i % 3}`}>{c.name.slice(0, 1).toUpperCase()}</div><div><span className="eyebrow">STUDENT PROFILE</span><h2>{c.name}</h2></div><button className="icon-button" aria-label={`Edit ${c.name}`} onClick={() => setChildModal(c)}><Settings size={16}/></button></div><div className="profile-facts"><Fact label="Grade" value={c.grade}/><Fact label="GPA" value={c.gpa}/><Fact label="State" value={c.state}/><Fact label="Country" value={c.country}/><Fact label="Intended major" value={c.major}/><Fact label="County" value={c.county || ''}/><Fact label="School district" value={c.schoolDistrict || ''}/></div><div className="profile-copy"><span>Interests</span><p>{c.interests || 'Not added yet'}</p></div><div className="profile-copy"><span>Activities</span><p>{c.activities || 'Not added yet'}</p></div><div className="profile-copy"><span>Eligibility traits</span><p>{c.traits || 'Not added yet'}</p></div><div className="child-footer"><button className="button secondary" onClick={() => { setChildPage(c.id); setLoc('/scholarships'); setFilterChild(c.id); }}><Search size={14}/> Find matches</button><button className="text-danger" onClick={() => removeChild(c.id)}><Trash2 size={14}/> Delete profile</button></div></article>)}</div>}</section>)}</Route>
     <Route path="/materials">{shell(<section className="fade-up"><PageHeading eyebrow="REUSE WITH CARE" title="Materials" desc="Save text you already have so you can reference it while planning. Nothing is submitted for you." action={<button className="button primary" onClick={() => setMaterialModal(null)}><Plus size={16}/> Save material</button>}/>
-      {!store.materials.length ? <Empty title="A home for useful drafts" text="Save a transcript note, activities list, or a past essay in your own words. These stay in this browser and are never sent to scholarship sites." action={<button className="button primary" onClick={() => setMaterialModal(null)}><Plus size={15}/> Save a material</button>}/> : <div className="materials-layout"><aside className="materials-filter"><span className="eyebrow">BY STUDENT</span><button className={childPage === 'all' ? 'filter-item chosen' : 'filter-item'} onClick={() => setChildPage('all')}>Everyone <b>{store.materials.length}</b></button>{children.map(c => <button key={c.id} className={childPage === c.id ? 'filter-item chosen' : 'filter-item'} onClick={() => setChildPage(c.id)}>{c.name}<b>{store.materials.filter(m => m.childId === c.id).length}</b></button>)}</aside><div className="material-list">{store.materials.filter(m => childPage === 'all' || m.childId === childPage).map(m => <article className="material-card panel" key={m.id}><div className="material-symbol"><FileText size={19}/></div><div className="material-main"><span className="eyebrow">{m.type} · {children.find(c => c.id === m.childId)?.name || 'Profile removed'}</span><h3>{m.title}</h3><p>{m.text.slice(0, 220)}{m.text.length > 220 ? '…' : ''}</p></div><div className="material-actions"><button className="icon-button" aria-label="Edit material" onClick={() => setMaterialModal(m)}><Settings size={16}/></button><button className="icon-button danger-icon" aria-label="Delete material" onClick={() => { if (window.confirm(`Delete ${m.title}?`)) { patch('materials', store.materials.filter(x => x.id !== m.id)); patch('tasks', store.tasks.map(t => t.materialId === m.id ? { ...t, materialId: undefined } : t)); } }}><Trash2 size={16}/></button></div></article>)}</div></div>}
+       {!store.materials.length ? <Empty title="A home for useful drafts" text="Save a transcript note, activities list, or a past essay in your own words. These stay in your private account and are never sent to scholarship sites." action={<button className="button primary" onClick={() => setMaterialModal(null)}><Plus size={15}/> Save a material</button>}/> : <div className="materials-layout"><aside className="materials-filter"><span className="eyebrow">BY STUDENT</span><button className={childPage === 'all' ? 'filter-item chosen' : 'filter-item'} onClick={() => setChildPage('all')}>Everyone <b>{store.materials.length}</b></button>{children.map(c => <button key={c.id} className={childPage === c.id ? 'filter-item chosen' : 'filter-item'} onClick={() => setChildPage(c.id)}>{c.name}<b>{store.materials.filter(m => m.childId === c.id).length}</b></button>)}</aside><div className="material-list">{store.materials.filter(m => childPage === 'all' || m.childId === childPage).map(m => <article className="material-card panel" key={m.id}><div className="material-symbol"><FileText size={19}/></div><div className="material-main"><span className="eyebrow">{m.type} · {children.find(c => c.id === m.childId)?.name || 'Profile removed'}</span><h3>{m.title}</h3><p>{m.text.slice(0, 220)}{m.text.length > 220 ? '…' : ''}</p></div><div className="material-actions"><button className="icon-button" aria-label="Edit material" onClick={() => setMaterialModal(m)}><Settings size={16}/></button><button className="icon-button danger-icon" aria-label="Delete material" onClick={() => { if (window.confirm(`Delete ${m.title}?`)) { patch('materials', store.materials.filter(x => x.id !== m.id)); patch('tasks', store.tasks.map(t => t.materialId === m.id ? { ...t, materialId: undefined } : t)); } }}><Trash2 size={16}/></button></div></article>)}</div></div>}
       <div className="quiet-callout"><AlertTriangle size={16}/><p>Use saved materials only as references. Review and write any application responses yourself; this tool will not write essays or fill forms.</p></div>
     </section>)}</Route>
     <Route path="/digest">{shell(<Digest store={store} matches={matches}/>)}</Route>
-    <Route path="/settings">{shell(<section className="fade-up"><PageHeading eyebrow="YOUR DATA, YOUR DEVICE" title="Settings" desc="Know what lives here, and take it with you or clear it when you want."/>
-       <div className="settings-layout"><article className="panel privacy-card"><div className="privacy-icon"><ShieldCheck size={22}/></div><span className="eyebrow">LOCAL STORAGE</span><h2>This browser is the whole filing cabinet.</h2><p>Child profiles, saved awards, checklists and materials stay in this browser and are not sent to our server. Local data is <strong>not encrypted</strong>; anyone with access to this browser profile may be able to see it.</p><div className="privacy-metrics"><div><b>{children.length}</b><span>child profiles</span></div><div><b>{store.awards.length}</b><span>awards</span></div><div><b>{store.materials.length}</b><span>saved materials</span></div></div></article>
-        <div className="settings-actions"><div className="panel setting-row"><div><h3>Export a backup</h3><p>Download your current records as a JSON file to keep somewhere private.</p></div><button className="button secondary" onClick={exportData}><ArrowRight size={15}/> Export data</button></div><div className="panel setting-row"><div><h3>Remove expired awards</h3><p>Delete awards whose deadline is before today, plus their checklist items.</p></div><button className="button secondary" onClick={removeExpired}><Trash2 size={15}/> Clean up</button></div><div className="panel setting-row destructive-row"><div><h3>Clear all local data</h3><p>This removes all profiles, awards, materials and checklists from this browser.</p></div><button className="button danger" onClick={clearData}><Trash2 size={15}/> Clear data</button></div></div>
-      </div><div className="privacy-foot"><CircleHelp size={17}/><p>There is no account sync, encryption, email digest or background notification. The weekly digest is only visible here in the app.</p></div>
+    <Route path="/settings">{shell(<section className="fade-up"><PageHeading eyebrow="YOUR ACCOUNT DATA" title="Settings" desc="Review, export, and remove the information in this family workspace."/>
+      <div className="settings-layout"><article className="panel privacy-card"><div className="privacy-icon"><ShieldCheck size={22}/></div><span className="eyebrow">ACCOUNT STORAGE</span><h2>Your workspace belongs to this account.</h2><p>Profiles, scholarship records, checklists, and saved materials are stored in the account-specific workspace and require sign-in plus active access. Records remain until you delete them. Do not save Social Security numbers, tax returns, passwords, or other highly sensitive documents here.</p><div className="privacy-metrics"><div><b>{children.length}</b><span>child profiles</span></div><div><b>{store.awards.length}</b><span>awards</span></div><div><b>{store.materials.length}</b><span>saved materials</span></div></div></article>
+        <div className="settings-actions"><div className="panel setting-row"><div><h3>Export a backup</h3><p>Download your current records as a JSON file to keep somewhere private.</p></div><button className="button secondary" onClick={exportData}><ArrowRight size={15}/> Export data</button></div><div className="panel setting-row"><div><h3>Remove expired awards</h3><p>Delete awards whose deadline is before today, plus their checklist items.</p></div><button className="button secondary" onClick={removeExpired}><Trash2 size={15}/> Clean up</button></div><div className="panel setting-row destructive-row"><div><h3>Clear account data</h3><p>Permanently remove all profiles, awards, materials, and checklists from this account.</p></div><button className="button danger" onClick={clearData}><Trash2 size={15}/> Clear data</button></div>{legacyCopyAvailable && <div className="panel setting-row"><div><h3>Remove old browser copy</h3><p>Delete the separate copy saved by the earlier browser-only version of College Prep.</p></div><button className="button secondary" onClick={clearLegacyCopy}><Trash2 size={15}/> Clear browser copy</button></div>}</div>
+       </div><div className="privacy-foot"><CircleHelp size={17}/><p>The weekly digest is shown in the app only. Applications, essays, and sponsor-site forms are never submitted by this workspace.</p></div>
     </section>)}</Route>
     <Route component={NotFoundPage}/>
-  </Switch></WouterRouter>;
+  </Switch>;
 }
 
 function PageHeading({ eyebrow, title, desc, action }: { eyebrow: string; title: string; desc: string; action?: ReactNode }) {
@@ -488,10 +634,10 @@ function Overview({ store, matches, setAwardModal, setChildModal, setLoc }: { st
   const daysTo = (d: string) => Math.ceil((new Date(`${d}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86400000);
   return <section className="fade-up"><div className="hero-panel"><div className="hero-copy"><span className="eyebrow light">A CALMER WAY THROUGH FINANCIAL AID</span><h1 className="font-editorial">The important dates,<br/><em>all in one place.</em></h1><p>Make room for the conversations that matter. Keep scholarship leads, student details and next steps close at hand.</p><div className="hero-actions"><button className="button cream" onClick={() => setLoc('/scholarships')}>Review scholarships <ArrowRight size={15}/></button><button className="button hero-quiet" onClick={() => setChildModal(null)}><Plus size={15}/> Add a student</button></div></div><div className="hero-stamp"><div className="stamp-ring"><span>FAMILY<br/>FINANCIAL<br/>AID NOTES</span><Heart size={16}/></div><span className="stamp-line">organized at your pace</span></div><div className="hero-grain"/></div>
     {!store.children.length && <div className="welcome-callout"><span className="callout-number">01</span><div><b>Begin with a student's profile</b><p>Add a location, interests, grade and intended major to make eligibility checks useful. No sensitive identifiers needed.</p></div><button className="button secondary" onClick={() => setChildModal(null)}>Create profile <ArrowRight size={14}/></button></div>}
-    <div className="overview-kpis"><div><span>On your shelf</span><b>{store.awards.length}</b><small>award leads</small></div><div><span>Students</span><b>{store.children.length}</b><small>profiles in this browser</small></div><div><span>Next steps</span><b>{store.tasks.filter(t => !t.done).length}</b><small>open checklist items</small></div><div><span>Needs a look</span><b>{store.awards.filter(a => a.verification === 'unverified').length}</b><small>unverified records</small></div></div>
+    <div className="overview-kpis"><div><span>On your shelf</span><b>{store.awards.length}</b><small>award leads</small></div><div><span>Students</span><b>{store.children.length}</b><small>profiles in your account</small></div><div><span>Next steps</span><b>{store.tasks.filter(t => !t.done).length}</b><small>open checklist items</small></div><div><span>Needs a look</span><b>{store.awards.filter(a => a.verification === 'unverified').length}</b><small>unverified records</small></div></div>
     <div className="overview-columns"><div className="section-block"><div className="section-title"><div><span className="eyebrow">KEEP AN EYE ON</span><h2 className="font-editorial">Coming up</h2></div><button className="text-link" onClick={() => setLoc('/scholarships')}>All scholarships <ArrowRight size={14}/></button></div>{upcoming.length ? <div className="deadline-list">{upcoming.map(a => <div className="deadline-row" key={a.id}><div className="date-chip"><b>{new Date(`${a.deadline}T00:00:00`).getDate()}</b><span>{new Date(`${a.deadline}T00:00:00`).toLocaleString('en-US',{month:'short'}).toUpperCase()}</span></div><div className="deadline-text"><b>{a.name}</b><span>{a.sponsor || 'Sponsor not listed'} · {money(a.amount)}</span></div><span className={`deadline-count ${daysTo(a.deadline) <= 14 ? 'urgent' : ''}`}>{daysTo(a.deadline) === 0 ? 'Today' : `${daysTo(a.deadline)} days`}</span></div>)}</div> : <div className="mini-empty"><CalendarDays size={20}/><p>No upcoming deadlines on your shelf yet.</p><button className="text-link" onClick={() => setLoc('/scholarships')}>Add an award <ArrowRight size={13}/></button></div>}</div>
       <div className="section-block match-block"><div className="section-title"><div><span className="eyebrow">PROFILE CHECK</span><h2 className="font-editorial">Worth a closer look</h2></div><button className="text-link" onClick={() => setLoc('/scholarships')}>See all <ArrowRight size={14}/></button></div>{topMatches.length ? topMatches.slice(0, 4).map(({a,c,m}) => <div className="match-row" key={`${a.id}-${c.id}`}><span className="match-dot"><GraduationCap size={15}/></span><div><b>{a.name}</b><span>{c.name} · {m.status}</span></div><span className={`match-status ${m.status.replace(' ','-')}`}>{m.status}</span></div>) : <div className="mini-empty"><Users size={20}/><p>Add award and profile details to see possible matches.</p><button className="text-link" onClick={() => setLoc('/children')}>View profiles <ArrowRight size={13}/></button></div>}</div></div>
-     <div className="overview-bottom"><div className="local-banner"><ShieldCheck size={19}/><div><b>Everything here stays on this browser.</b><span>It's local, not encrypted, and never synced to a server.</span></div><button className="text-link" onClick={() => setLoc('/settings')}>Privacy details <ArrowRight size={14}/></button></div><div className="note-quote"><span className="quote-mark">“</span><p>One small next step is still progress.</p><span>YOUR FAMILY WORKSPACE</span></div></div>
+     <div className="overview-bottom"><div className="local-banner"><ShieldCheck size={19}/><div><b>Your workspace is private to this account.</b><span>Sign in is required to access saved family data.</span></div><button className="text-link" onClick={() => setLoc('/settings')}>Privacy details <ArrowRight size={14}/></button></div><div className="note-quote"><span className="quote-mark">“</span><p>One small next step is still progress.</p><span>YOUR FAMILY WORKSPACE</span></div></div>
   </section>;
 }
 
@@ -536,7 +682,7 @@ function ChildEditor({ initial, onClose, onSave }: { initial: Child | null; onCl
     <label>County (optional)<input value={form.county || ''} onChange={e=>update('county',e.target.value)} placeholder="e.g. Lancaster"/></label><label>School district (optional)<input value={form.schoolDistrict || ''} onChange={e=>update('schoolDistrict',e.target.value)} placeholder="e.g. Example Area School District"/></label>
     <label>Intended major<input value={form.major} onChange={e=>update('major',e.target.value)} placeholder="e.g. Environmental science"/></label><label>Interests<input value={form.interests} onChange={e=>update('interests',e.target.value)} placeholder="e.g. robotics, music, community service"/></label>
     <label className="span-two">Activities<textarea value={form.activities} onChange={e=>update('activities',e.target.value)} placeholder="Clubs, work, volunteering, and leadership"/></label><label className="span-two">Eligibility traits<textarea value={form.traits} onChange={e=>update('traits',e.target.value)} placeholder="Optional criteria such as citizenship or community involvement"/></label>
-    <p className="form-note span-two"><ShieldCheck size={14}/> No Social Security number fields. Only add details you choose to keep on this device.</p>
+    <p className="form-note span-two"><ShieldCheck size={14}/> No Social Security number fields. Only add details you choose to save in this account.</p>
     <div className="modal-actions span-two"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" type="submit">{initial?'Save profile':'Create profile'}</button></div>
   </form></Modal>;
 }
@@ -568,7 +714,7 @@ function MaterialEditor({ initial, children, onClose, onSave }: { initial: Mater
       <label className="span-two">Student<select required value={form.childId} onChange={e=>setForm({...form,childId:e.target.value})}>{children.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
       <label>Type<select value={form.type} onChange={e=>setForm({...form,type:e.target.value})}>{['Transcript','Activity list','Past essay','Other'].map(t=><option key={t}>{t}</option>)}</select></label><label>Title<input required value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder="A clear name for this material"/></label>
       <label className="span-two">Text<textarea required rows={8} value={form.text} onChange={e=>setForm({...form,text:e.target.value})} placeholder="Paste or write your own notes here. Nothing is sent anywhere."/></label>
-      <p className="form-note span-two"><ShieldCheck size={14}/> Stored locally in this browser, not encrypted, and never sent to a scholarship site.</p>
+      <p className="form-note span-two"><ShieldCheck size={14}/> Stored in this account's private workspace; never sent to a scholarship site by this app.</p>
       <div className="modal-actions span-two"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" type="submit">Save material</button></div>
     </>}
   </form></Modal>;
@@ -578,5 +724,148 @@ function Modal({title,children,onClose,className}:{title:string;children:ReactNo
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className={`modal ${className || ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="eyebrow">COLLEGE PREP</span><h2 id="modal-title" className="font-editorial">{title}</h2></div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={18}/></button></div>{children}</div></div>;
 }
 function NotFoundPage() { return <div className="not-found"><div className="empty-art"><GraduationCap size={23}/></div><span className="eyebrow">PAGE NOT FOUND</span><h1 className="font-editorial">That page wandered off.</h1><p>Let's get back to the family workspace.</p><Link href="/" className="button primary">Back to overview <ArrowRight size={14}/></Link></div>; }
+
+function LegacyImportScreen({
+  childCount,
+  awardCount,
+  materialCount,
+  onImport,
+  onStartFresh,
+  onSignOut,
+}: {
+  childCount: number;
+  awardCount: number;
+  materialCount: number;
+  onImport: () => void;
+  onStartFresh: () => void;
+  onSignOut: () => void;
+}) {
+  return <main className="migration-page">
+    <header className="public-nav">
+      <a className="public-brand" href={import.meta.env.BASE_URL || '/'}>
+        <span className="brand-mark"><GraduationCap size={20}/></span>
+        <span><strong>College Prep App</strong><small>FAMILY SCHOLARSHIP PLANNER</small></span>
+      </a>
+      <button className="public-sign-in" onClick={onSignOut}>Sign out</button>
+    </header>
+    <section className="migration-card">
+      <span className="migration-icon"><Import size={21}/></span>
+      <span className="eyebrow">ONE-TIME DATA CHOICE</span>
+      <h1 className="font-editorial">Move your browser workspace?</h1>
+      <p>The earlier version saved records only in this browser. This account has its own private workspace. Choose whether to copy the old records into this account; the old browser copy will remain until you remove it in Settings.</p>
+      <div className="migration-counts">
+        <span><b>{childCount}</b> student profiles</span>
+        <span><b>{awardCount}</b> award records</span>
+        <span><b>{materialCount}</b> saved materials</span>
+      </div>
+      <div className="migration-actions">
+        <button className="button primary" onClick={onImport}>Copy browser data to account <ArrowRight size={15}/></button>
+        <button className="button secondary" onClick={onStartFresh}>Start a new workspace</button>
+      </div>
+      <p className="migration-warning"><ShieldCheck size={15}/> Import only if this browser's old data belongs to the account you just signed into. No Social Security numbers are requested.</p>
+    </section>
+  </main>;
+}
+
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
+const clerkPubKey = publishableKeyFromHost(
+  window.location.hostname,
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
+);
+const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+
+function stripBase(path: string): string {
+  return basePath && path.startsWith(basePath)
+    ? path.slice(basePath.length) || "/"
+    : path;
+}
+
+if (!clerkPubKey) {
+  throw new Error("Missing VITE_CLERK_PUBLISHABLE_KEY.");
+}
+
+const clerkAppearance = {
+  theme: shadcn,
+  cssLayerName: "clerk",
+  options: {
+    logoPlacement: "inside" as const,
+    logoLinkUrl: basePath || "/",
+    logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
+  },
+  variables: {
+    colorPrimary: "#315c49",
+    colorForeground: "#293b33",
+    colorMutedForeground: "#5f6d65",
+    colorDanger: "#a74435",
+    colorBackground: "#fffdf7",
+    colorInput: "#ffffff",
+    colorInputForeground: "#293b33",
+    colorNeutral: "#293b33",
+    fontFamily: "DM Sans, sans-serif",
+    borderRadius: "0.65rem",
+  },
+  elements: {
+    rootBox: "w-full flex justify-center",
+    cardBox: "bg-[#fffdf7] rounded-2xl w-[440px] max-w-full overflow-hidden",
+    card: "!shadow-none !border-0 !bg-transparent !rounded-none",
+    footer: "!shadow-none !border-0 !bg-transparent !rounded-none",
+    headerTitle: "text-[#233c31] font-semibold",
+    headerSubtitle: "text-[#58675f]",
+    socialButtonsBlockButtonText: "text-[#233c31] font-medium",
+    formFieldLabel: "text-[#294335]",
+    footerActionLink: "text-[#315c49] hover:text-[#1d392d]",
+    footerActionText: "text-[#58675f]",
+    dividerText: "text-[#58675f]",
+    identityPreviewEditButton: "text-[#315c49]",
+    formFieldSuccessText: "text-[#286044]",
+    alertText: "text-[#7c3429]",
+    logoBox: "mb-2",
+    logoImage: "max-h-10",
+    socialButtonsBlockButton: "border border-[#d8d6ca] bg-white text-[#243a30] hover:bg-[#f6f3ea]",
+    formButtonPrimary: "bg-[#315c49] text-white hover:bg-[#264b3a]",
+    formFieldInput: "border-[#c9c9bd] bg-white text-[#243a30] placeholder:text-[#66746b]",
+    footerAction: "border-t border-[#e4e0d5]",
+    dividerLine: "bg-[#d8d6ca]",
+    alert: "border-[#e1b6a8] bg-[#fbede8]",
+    otpCodeFieldInput: "bg-white text-[#243a30] border-[#c9c9bd]",
+    formFieldRow: "mb-3",
+    main: "bg-[#fffdf7]",
+  },
+};
+
+function AuthenticatedShell() {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <div className="auth-loading"><GraduationCap size={24}/><p>Loading account…</p></div>;
+  if (!isSignedIn) return <PublicLanding/>;
+  return <SubscriptionGate>{reason => <WorkspaceApp accessReason={reason}/>}</SubscriptionGate>;
+}
+
+function ClerkProviderWithRoutes() {
+  const [, setLocation] = useLocation();
+
+  return <ClerkProvider
+    publishableKey={clerkPubKey}
+    proxyUrl={clerkProxyUrl}
+    appearance={clerkAppearance}
+    signInUrl={`${basePath}/sign-in`}
+    signUpUrl={`${basePath}/sign-up`}
+    localization={{
+      signIn: { start: { title: "Welcome back", subtitle: "Sign in to your family workspace" } },
+      signUp: { start: { title: "Create your account", subtitle: "Start organizing scholarships together" } },
+    }}
+    routerPush={to => setLocation(stripBase(to))}
+    routerReplace={to => setLocation(stripBase(to), { replace: true })}
+  >
+    <Switch>
+      <Route path="/sign-in/*?" component={SignInScreen}/>
+      <Route path="/sign-up/*?" component={SignUpScreen}/>
+      <Route component={AuthenticatedShell}/>
+    </Switch>
+  </ClerkProvider>;
+}
+
+function App() {
+  return <WouterRouter base={basePath}><ClerkProviderWithRoutes/></WouterRouter>;
+}
 
 export default App;

@@ -1,0 +1,264 @@
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "wouter";
+import { useClerk, SignIn, SignUp } from "@clerk/react";
+import { ArrowRight, Check, CreditCard, GraduationCap, LoaderCircle, LockKeyhole, ShieldCheck } from "lucide-react";
+import { accountApi, AccountApiError } from "@/lib/account-api";
+
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+export type AccessReason = "test_access" | "subscription";
+type AccessStatus = { hasAccess: boolean; reason: AccessReason | "payment_required" };
+
+export function SignInScreen() {
+  return (
+    <div className="auth-page">
+      <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />
+    </div>
+  );
+}
+
+export function SignUpScreen() {
+  return (
+    <div className="auth-page">
+      <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} />
+    </div>
+  );
+}
+
+export function PublicLanding() {
+  return (
+    <main className="public-landing">
+      <header className="public-nav">
+        <a className="public-brand" href={basePath || "/"}>
+          <span className="brand-mark"><GraduationCap size={20} /></span>
+          <span><strong>College Prep App</strong><small>FAMILY SCHOLARSHIP PLANNER</small></span>
+        </a>
+        <div className="public-nav-actions">
+          <Link href="/sign-in" className="public-sign-in">Sign in</Link>
+          <Link href="/sign-up" className="button primary">Create account <ArrowRight size={15} /></Link>
+        </div>
+      </header>
+
+      <section className="public-hero">
+        <div className="public-hero-copy">
+          <span className="eyebrow light">A CALMER WAY THROUGH COLLEGE FINANCIAL AID</span>
+          <h1 className="font-editorial">Find the right awards.<br /><em>Keep the details together.</em></h1>
+          <p>Organize student profiles, scholarship links, eligibility notes, application requirements, and deadlines in one private family workspace.</p>
+          <div className="public-hero-actions">
+            <Link href="/sign-up" className="button cream">Create your account <ArrowRight size={15} /></Link>
+            <span>$14.99 per month · cancel anytime</span>
+          </div>
+        </div>
+        <div className="public-hero-card">
+          <div className="public-card-icon"><ShieldCheck size={20} /></div>
+          <span className="eyebrow">A FAMILY WORKSPACE</span>
+          <h2>Profiles, matches, and next steps—kept in one place.</h2>
+          <ul>
+            <li><Check size={16} /> Separate profile for each student</li>
+            <li><Check size={16} /> Eligibility notes and source links</li>
+            <li><Check size={16} /> Checklists and an in-app weekly digest</li>
+          </ul>
+          <p>No Social Security number fields. No applications are submitted for you.</p>
+        </div>
+      </section>
+
+      <section className="public-safety">
+        <LockKeyhole size={17} />
+        <p>Full workspace access requires an account and an active monthly subscription. Profiles and saved materials are private to the signed-in account.</p>
+      </section>
+    </main>
+  );
+}
+
+export function SubscriptionGate({ children }: { children: (reason: AccessReason) => ReactNode }) {
+  const [status, setStatus] = useState<AccessStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const { signOut } = useClerk();
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const next = await accountApi<AccessStatus>("/billing/status");
+      setStatus(next);
+      setError("");
+    } catch {
+      setStatus(null);
+      setError("We couldn't confirm your access. Try again in a moment.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const next = await accountApi<AccessStatus>("/billing/status");
+        if (!cancelled) {
+          setStatus(next);
+          setError("");
+        }
+      } catch {
+        if (!cancelled) {
+          setStatus(null);
+          setError("We couldn't confirm your access. Try again in a moment.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    const interval = window.setInterval(() => { void refreshStatus(); }, 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [refreshStatus]);
+
+  const startCheckout = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await accountApi<{ url: string | null }>("/billing/checkout", { method: "POST" });
+      if (!result.url) throw new Error("Checkout did not return a URL.");
+      window.location.assign(result.url);
+    } catch (cause) {
+      setError(cause instanceof AccountApiError && cause.code === "checkout_not_configured"
+        ? "Online checkout is not configured yet. Please try again later."
+        : "Checkout could not be started. Please try again.");
+      setBusy(false);
+    }
+  };
+
+  const redeemCode = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await accountApi("/billing/redeem-code", {
+        method: "POST",
+        body: JSON.stringify({ code }),
+      });
+      setCode("");
+      setNotice("Testing access is active for this account.");
+      await refreshStatus();
+    } catch (cause) {
+      if (cause instanceof AccountApiError && cause.status === 429) {
+        setError("Too many attempts. Please wait 15 minutes before trying again.");
+      } else if (cause instanceof AccountApiError && cause.code === "testing_access_unavailable") {
+        setError("Testing access is not available right now.");
+      } else {
+        setError("That testing code was not accepted. Check it and try again.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteAccountData = async () => {
+    if (!window.confirm("Permanently delete all profiles, saved awards, checklists, and materials in this account? This cannot be undone.")) return;
+    setBusy(true);
+    try {
+      await accountApi("/workspace", { method: "DELETE" });
+      setNotice("The saved family workspace was deleted.");
+    } catch {
+      setError("We couldn't delete the saved workspace. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) return <AccessLoading label="Checking your subscription" />;
+  if (status?.hasAccess && status.reason !== "payment_required") return <>{children(status.reason)}</>;
+
+  const checkoutReturned = new URLSearchParams(window.location.search).get("checkout") === "success";
+  return (
+    <main className="subscription-page">
+      <header className="public-nav">
+        <a className="public-brand" href={basePath || "/"}>
+          <span className="brand-mark"><GraduationCap size={20} /></span>
+          <span><strong>College Prep App</strong><small>FAMILY SCHOLARSHIP PLANNER</small></span>
+        </a>
+        <button className="public-sign-in" onClick={() => signOut({ redirectUrl: basePath || "/" })}>Sign out</button>
+      </header>
+      <section className="subscription-card">
+        <span className="subscription-lock"><LockKeyhole size={22} /></span>
+        <span className="eyebrow">PRIVATE FAMILY WORKSPACE</span>
+        <h1 className="font-editorial">Your next steps start here.</h1>
+        <p className="subscription-intro">An account and active subscription are required to view profiles, scholarship records, checklists, and saved materials.</p>
+        <div className="subscription-price"><strong>$14.99</strong><span>/ month</span></div>
+        <button className="button primary subscription-button" onClick={startCheckout} disabled={busy}>
+          {busy ? <LoaderCircle className="spin" size={16} /> : <CreditCard size={16} />}
+          Continue to secure checkout
+        </button>
+        {checkoutReturned && <p className="access-notice" role="status">Checkout finished. Check access again if your workspace has not opened yet.</p>}
+        {notice && <p className="access-notice" role="status">{notice}</p>}
+        {error && <p className="access-error" role="alert">{error}</p>}
+        <button className="button subtle access-refresh" onClick={() => { setLoading(true); void refreshStatus(); }} disabled={busy}>
+          Check subscription status
+        </button>
+
+        <div className="testing-code-panel">
+          <h2>Testing access</h2>
+          <p>Enter a testing code shared by the app owner. Testing access does not create a paid subscription and can be revoked.</p>
+          <form onSubmit={redeemCode}>
+            <label htmlFor="testing-access-code">Testing code</label>
+            <div className="testing-code-row">
+              <input
+                id="testing-access-code"
+                type="password"
+                autoComplete="off"
+                maxLength={200}
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                required
+              />
+              <button className="button secondary" type="submit" disabled={busy || !code.trim()}>Apply code</button>
+            </div>
+          </form>
+        </div>
+        <button className="delete-account-data" onClick={deleteAccountData} disabled={busy}>Delete saved family data</button>
+      </section>
+    </main>
+  );
+}
+
+export function AccountControls({ reason }: { reason: AccessReason }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const { signOut } = useClerk();
+
+  const openPortal = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await accountApi<{ url: string }>("/billing/portal", { method: "POST" });
+      window.location.assign(result.url);
+    } catch {
+      setMessage("Billing settings could not be opened.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="account-controls">
+      <span className="account-access-label">{reason === "test_access" ? "Testing access" : "Subscription active"}</span>
+      {reason === "subscription" && <button className="top-action" onClick={openPortal} disabled={busy}>{busy ? "Opening…" : "Manage billing"}</button>}
+      <button className="top-action" onClick={() => signOut({ redirectUrl: basePath || "/" })}>Sign out</button>
+      {message && <span className="account-controls-error" role="status">{message}</span>}
+    </div>
+  );
+}
+
+function AccessLoading({ label }: { label: string }) {
+  return (
+    <div className="auth-loading">
+      <LoaderCircle className="spin" size={22} />
+      <p>{label}…</p>
+    </div>
+  );
+}
