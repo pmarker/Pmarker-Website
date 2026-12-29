@@ -16,6 +16,7 @@ import {
   saveStripeCustomerId,
 } from "../lib/college-prep-access";
 import { getUncachableStripeClient } from "../lib/stripeClient";
+import { findMonthlyPriceId, isMissingStripeResource } from "../lib/stripeResources";
 import { apiError } from "../lib/responses";
 
 const router = Router();
@@ -47,12 +48,19 @@ function appOrigin(requestOrigin?: string): string {
 
 async function getOrCreateStripeCustomer(clerkUserId: string): Promise<string> {
   const existing = await getStripeCustomerId(clerkUserId);
-  if (existing) return existing;
-
   const stripe = await getUncachableStripeClient();
+  if (existing) {
+    try {
+      const saved = await stripe.customers.retrieve(existing);
+      if (!saved.deleted) return existing;
+    } catch (error) {
+      if (!isMissingStripeResource(error)) throw error;
+    }
+  }
+
   const customer = await stripe.customers.create(
     { metadata: { clerkUserId, application: "college-prep-app" } },
-    { idempotencyKey: `college-prep-customer-${createHash("sha256").update(clerkUserId).digest("hex")}` },
+    { idempotencyKey: `college-prep-customer-${createHash("sha256").update(`${clerkUserId}:${existing ?? ""}`).digest("hex")}` },
   );
   await saveStripeCustomerId(clerkUserId, customer.id);
   return customer.id;
@@ -100,17 +108,16 @@ router.post("/billing/redeem-code", requireAuth, async (req, res): Promise<void>
 });
 
 router.post("/billing/checkout", requireAuth, async (req, res): Promise<void> => {
-  const priceId = process.env.STRIPE_MONTHLY_PRICE_ID;
-  if (!priceId) {
-    res.status(503).json(apiError("checkout_not_configured"));
-    return;
-  }
-
   try {
+    const stripe = await getUncachableStripeClient();
+    const priceId = await findMonthlyPriceId(stripe);
+    if (!priceId) {
+      res.status(503).json(apiError("checkout_not_configured"));
+      return;
+    }
     const userId = req.collegePrepUserId!;
     await ensureCollegePrepUser(userId);
     const customerId = await getOrCreateStripeCustomer(userId);
-    const stripe = await getUncachableStripeClient();
     const origin = appOrigin(req.get("origin"));
     const session = await stripe.checkout.sessions.create({
       customer: customerId,

@@ -22,4 +22,3 @@ timeoutMs = 20000
 [userenv]
 
 [userenv.shared]
-STRIPE_MONTHLY_PRICE_ID = "price_1UrptyB6CaJQBnJMjGpF3Tjx"

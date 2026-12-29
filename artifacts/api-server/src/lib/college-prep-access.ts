@@ -7,6 +7,7 @@ import {
   db,
 } from "@workspace/db";
 import { getUncachableStripeClient } from "./stripeClient";
+import { isMissingStripeResource } from "./stripeResources";
 
 const FREE_CODE_WINDOW_MS = 15 * 60 * 1000;
 const MAX_FREE_CODE_ATTEMPTS = 5;
@@ -110,12 +111,18 @@ export async function hasActiveSubscription(clerkUserId: string): Promise<boolea
   if (!customerId) return false;
 
   const stripe = await getUncachableStripeClient();
-  const subscriptions = await stripe.subscriptions.list({
-    customer: customerId,
-    status: "active",
-    limit: 1,
-  });
-  return subscriptions.data.length > 0;
+  try {
+    const subscriptions = await stripe.subscriptions.list({
+      customer: customerId,
+      status: "active",
+      limit: 1,
+    });
+    return subscriptions.data.length > 0;
+  } catch (error) {
+    // A customer saved from another Stripe account or mode has no subscription here.
+    if (isMissingStripeResource(error)) return false;
+    throw error;
+  }
 }
 
 export async function getAccessStatus(clerkUserId: string): Promise<{
@@ -135,15 +142,5 @@ export async function requirePaidAccess(clerkUserId: string): Promise<boolean> {
   const testGrant = await hasCurrentTestAccess(clerkUserId);
   if (testGrant) return true;
 
-  // A missing customer is a normal unpaid state and does not require a Stripe API call.
-  const customerId = await getStripeCustomerId(clerkUserId);
-  if (!customerId) return false;
-
-  const stripe = await getUncachableStripeClient();
-  const subscriptions = await stripe.subscriptions.list({
-    customer: customerId,
-    status: "active",
-    limit: 1,
-  });
-  return subscriptions.data.length > 0;
+  return hasActiveSubscription(clerkUserId);
 }
